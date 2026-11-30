@@ -1,0 +1,26 @@
+```mermaid
+flowchart LR
+    subgraph own["Сервис для бронирования репетиционных точек"]
+        booking["Бронирование<br/><i>основной контекст</i><br/>брони, слоты, пересечения, оплаты"]
+        venues["Каталог точек<br/><i>поддерживающий</i><br/>точки, залы, оборудование, тарифы"]
+        users["Учёт пользователей<br/><i>поддерживающий</i><br/>музыканты, владельцы, роли"]
+        notifications["Уведомления<br/><i>поддерживающий</i><br/>подтверждения, напоминания"]
+        ops["Обслуживание помещения<br/><i>поддерживающий</i><br/>состояние залов<br/><b>вне охвата семестра</b>"]
+    end
+
+    payment["Платёжный шлюз<br/><i>чужая система</i>"]
+
+    users -->|"поставщик — потребитель<br/>идентификатор и роль пользователя"| booking
+    venues -->|"поставщик — потребитель<br/>идентификатор зала, тариф"| booking
+    booking -->|"поставщик — потребитель<br/>факт события"| notifications
+    booking -->|"уровень предотвращения искажений<br/>идентификатор брони, сумма"| payment
+    booking -.->|"раздельные пути<br/>интеграция дороже дублирования"| ops
+
+    classDef core fill:#FBF0EC,stroke:#E2603A,color:#16202E
+    classDef sup fill:#ECF6F4,stroke:#3E9E8F,color:#16202E
+    classDef ext fill:#F1F3F6,stroke:#5B6472,color:#16202E
+
+    class booking core
+    class venues,users,notifications,ops sup
+    class payment ext
+```
