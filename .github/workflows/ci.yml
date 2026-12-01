@@ -82,3 +82,34 @@ jobs:
         uses: DavidAnson/markdownlint-cli2-action@v16
         with:
           globs: '**/*.md'
+
+  decisions:
+    name: Decision records are complete
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Required sections present
+        run: |
+          set -euo pipefail
+          failed=0
+          for file in docs/adr/[0-9]*.md; do
+            for section in "## Контекст" "## Движущие факторы" \
+                           "## Рассмотренные варианты" "## Решение" "## Последствия"; do
+              grep -q "^$section" "$file" || { echo "$file: нет раздела «$section»"; failed=1; }
+            done
+            grep -q "Что пересмотрит решение" "$file" \
+              || { echo "$file: нет условия пересмотра"; failed=1; }
+            grep -q "^- \*\*Статус\*\*" "$file" \
+              || { echo "$file: нет статуса"; failed=1; }
+          done
+          exit $failed
+
+      - name: Every record is listed in the index
+        run: |
+          set -euo pipefail
+          failed=0
+          for file in docs/adr/[0-9]*.md; do
+            grep -q "$(basename "$file")" docs/adr/README.md \
+              || { echo "$(basename "$file") отсутствует в указателе"; failed=1; }
+          done
+          exit $failed
