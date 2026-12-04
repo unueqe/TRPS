@@ -42,6 +42,8 @@ pre-commit install
 | Документ | Содержание |
 |---|---|
 | [docs/architecture/overview.md](docs/architecture/overview.md) | **Начните отсюда**: что за система, из чего, какие решения |
+| [docs/architecture/README.md](docs/architecture/README.md) | Диаграммы (C4, сценарий, модель данных): указатель и результат сверки |
+| [docs/api/resources.md](docs/api/resources.md) | Перечень ресурсов и операций REST API |
 | [docs/requirements.md](docs/requirements.md) | Проблема, персоны, путь пользователя, MVP, границы |
 | [docs/traceability.md](docs/traceability.md) | Требование → решение → код → проверка |
 | [docs/adr/README.md](docs/adr/README.md) | Журнал архитектурных решений |

@@ -83,6 +83,33 @@ jobs:
         with:
           globs: '**/*.md'
 
+  diagrams:
+    name: Diagrams render
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v4
+
+      - name: Отрисовать каждую диаграмму Mermaid
+        run: |
+          set -uo pipefail
+          mapfile -t files < <(find docs -name '*.mmd' | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::Диаграммы *.mmd не найдены"
+            exit 1
+          fi
+          fail=0
+          for f in "${files[@]}"; do
+            if ! npx --yes @mermaid-js/mermaid-cli -i "$f" -o "/tmp/$(echo "$f" | tr '/' '_').svg"; then
+              echo "::error file=$f::Диаграмма не рендерится mermaid-cli"
+              fail=1
+            fi
+          done
+          if [ "$fail" -eq 0 ]; then
+            echo "Отрисовано диаграмм: ${#files[@]}"
+          fi
+          exit $fail
+
   decisions:
     name: Decision records are complete
     runs-on: ubuntu-latest

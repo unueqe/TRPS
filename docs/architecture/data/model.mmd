@@ -1,0 +1,86 @@
+erDiagram
+    USERS {
+        uuid id PK
+        text email UK "уникальный, естественный ключ"
+        text password_hash "Argon2id, только хеш (ADR-0004)"
+        text display_name "отображаемое имя"
+        text contact_info "телефон или идентификатор мессенджера для уведомлений"
+        text role "musician | owner | moderator"
+        timestamptz created_at
+    }
+
+    VENUES {
+        uuid id PK
+        uuid owner_id FK
+        text name "название точки"
+        text address UK "адрес — естественный ключ (AC-01.2)"
+        text status "draft | pending | approved | rejected"
+        text moderation_reason "причина отклонения; обязательна при rejected"
+        uuid moderated_by FK "кто одобрил или отклонил; null, пока не прошла модерацию"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    ROOMS {
+        uuid id PK
+        uuid venue_id FK
+        text name "название зала, уникально в пределах точки"
+        text equipment "список оборудования: барабаны, усилитель, микрофоны"
+        bool is_active "выведен из эксплуатации — не удалён"
+        timestamptz created_at
+    }
+
+    TARIFFS {
+        uuid id PK
+        uuid room_id FK
+        text weekday "mon..sun; пусто — тариф действует каждый день"
+        time starts_at "начало периода тарифа в течение дня"
+        time ends_at "конец периода тарифа"
+        numeric amount "цена за час, положительна"
+        timestamptz created_at
+    }
+
+    BOOKINGS {
+        uuid id PK
+        uuid room_id FK
+        uuid musician_id FK
+        timestamptz starts_at "начало интервала, включительно"
+        timestamptz ends_at "окончание интервала, не включительно"
+        text status "created | paid | cancelled | withdrawn | completed"
+        numeric amount "сумма предоплаты, положительна"
+        text transaction_id "идентификатор транзакции шлюза; null до оплаты"
+        timestamptz paid_at "null, пока не оплачена"
+        text cancel_reason "причина; обязательна при withdrawn"
+        uuid cancelled_by FK "музыкант или владелец; null, пока активна"
+        timestamptz cancelled_at "null, пока активна"
+        timestamptz created_at
+    }
+
+    BOOKING_EVENTS {
+        uuid id PK
+        uuid booking_id FK
+        text event_type "BookingCreated | BookingPaid | BookingCancelled | BookingWithdrawn | PaymentExpired"
+        text level "INFO | WARN | ERROR"
+        uuid actor_id FK "кто выполнил; null для событий по времени"
+        jsonb payload "снимок данных события"
+        timestamptz created_at
+    }
+
+    REFRESH_TOKENS {
+        text token_hash PK "хеш обновляющего маркера; сам маркер не хранится"
+        uuid user_id FK
+        timestamptz expires_at "срок 7 дней (ADR-0004)"
+        timestamptz revoked_at "null, пока маркер действует"
+        timestamptz created_at
+    }
+
+    USERS ||--o{ VENUES : "владеет"
+    USERS |o--o{ VENUES : "модерирует"
+    VENUES ||--o{ ROOMS : "содержит"
+    ROOMS ||--o{ TARIFFS : "имеет"
+    ROOMS ||--o{ BOOKINGS : "занимается бронями"
+    USERS ||--o{ BOOKINGS : "создаёт"
+    USERS |o--o{ BOOKINGS : "отменяет или снимает"
+    BOOKINGS ||--o{ BOOKING_EVENTS : "порождает события"
+    USERS |o--o{ BOOKING_EVENTS : "выполняет"
+    USERS ||--o{ REFRESH_TOKENS : "владеет маркером"
