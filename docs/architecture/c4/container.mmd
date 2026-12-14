@@ -1,0 +1,40 @@
+%% Стиль C4: классы actor (человек), sys (контейнер системы), store (хранилище),
+%% ext (внешняя система). Отложенные элементы помечены <b>ЛР N</b> в подписи.
+flowchart TB
+    musician["Музыкант<br/><i>человек</i>"]
+    owner["Владелец<br/><i>человек</i>"]
+    moderator["Модератор<br/><i>человек</i>"]
+
+    subgraph boundary["Сервис бронирования репетиционных точек — модульный монолит (ADR-0003)"]
+        web["Браузерное приложение<br/><i>контейнер: HTML/CSS/JS, браузер; фреймворк выбирается в ЛР 8</i><br/>Каталог, выбор слота, «Мои брони», доска загрузки<br/><b>ЛР 8</b>"]
+        api["Сервис API<br/><i>контейнер: Python 3.13, FastAPI (ADR-0002)</i><br/>Правила бронирования, контракт API, проверка прав (ADR-0004)"]
+        worker["Обработчик событий<br/><i>контейнер: Python 3.13</i><br/>Подтверждения и напоминания, чтение журнала событий<br/><b>ЛР 6А</b>"]
+        db[("База данных<br/><i>контейнер: PostgreSQL 17 (C-02)</i><br/>Пользователи, точки, залы, тарифы, брони, журнал событий<br/><b>ЛР 4А</b>")]
+    end
+
+    payment["Платёжный шлюз, тестовый режим<br/><i>внешняя система</i>"]
+    channel["Канал доставки уведомлений<br/><i>внешняя система</i><br/><b>ЛР 6А</b>"]
+    ci["Конвейер GitHub Actions<br/><i>внешняя система</i>"]
+    probe["Внешняя проверка<br/><i>внешняя система</i>"]
+
+    musician -->|"HTTPS"| web
+    owner -->|"HTTPS"| web
+    moderator -->|"HTTPS"| web
+    web -->|"вызывает контракт API<br/>JSON поверх HTTPS"| api
+    api -->|"читает и пишет брони, точки и события журнала<br/>SQL поверх TCP, одна транзакция на бронь (ADR-0003)"| db
+    api -->|"инициирует предоплату<br/>JSON поверх HTTPS"| payment
+    payment -->|"вебхук о статусе оплаты<br/>JSON поверх HTTPS, подпись запроса"| api
+    worker -->|"читает события BookingCreated, BookingPaid,<br/>BookingCancelled, BookingWithdrawn, PaymentExpired<br/>SQL поверх TCP"| db
+    worker -->|"подтверждения и напоминания<br/>e-mail или мессенджер, тестовый режим"| channel
+    ci -->|"сборка, проверки, развёртывание<br/>образ контейнера"| api
+    probe -->|"проверка готовности<br/>HTTP GET /health"| api
+
+    classDef actor fill:#E8EEF7,stroke:#4A7DB5,color:#16202E
+    classDef sys fill:#FBF0EC,stroke:#E2603A,color:#16202E
+    classDef store fill:#ECF6F4,stroke:#3E9E8F,color:#16202E
+    classDef ext fill:#F1F3F6,stroke:#5B6472,color:#16202E
+
+    class musician,owner,moderator actor
+    class web,api,worker sys
+    class db store
+    class payment,channel,ci,probe ext
