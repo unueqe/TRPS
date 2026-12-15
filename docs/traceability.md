@@ -27,9 +27,10 @@
 |---|---|---|---|---|---|---|---|
 | `NFR-01` | 95 % запросов слотов ≤ 300 мс | Should | Пользователь | [ADR-0005](adr/0005-no-cache-for-availability.md); рассмотрено, не повлияло: [ADR-0002](adr/0002-backend-language.md), [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
 | `NFR-02` | Маркер на операции с бронями | Must | Заказчик | [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
-| `NFR-03` | Структурный JSON-лог | Should | Эксплуатация | — | — | — | Записано |
+| `NFR-03` | Структурный JSON-лог | Should | Эксплуатация | — | `src/booking/logging.py`, `src/booking/api/middleware.py` | Проверка журнала, шаг 9 | Реализовано |
 | `NFR-04` | Сохранность при перезапуске | Must | Эксплуатация | [ADR-0003](adr/0003-architecture-style.md) | — | — | Записано |
-| `NFR-05` | Прогон тестов ≤ 60 с | Should | Разработка | [ADR-0001](adr/0001-record-architecture-decisions.md), [ADR-0002](adr/0002-backend-language.md), [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md), [ADR-0005](adr/0005-no-cache-for-availability.md) | — | — | Записано |
+| `NFR-05` | Прогон тестов ≤ 60 с | Should | Разработка | [ADR-0001](adr/0001-record-architecture-decisions.md), [ADR-0002](adr/0002-backend-language.md), [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md), [ADR-0005](adr/0005-no-cache-for-availability.md) | `.github/workflows/ci.yml` | Порог в конвейере | Реализовано |
+| `NFR-06` | Версия и среда запущенного экземпляра доступны через API | Should | Эксплуатация | — | `src/booking/api/system.py`, `src/booking/config.py` | `tests/test_system_api.py`: запрос `GET /version` возвращает HTTP 200 и настроенные `version` и `environment` | Реализовано |
 
 ## Конфликты требований и ограничения → решения
 
