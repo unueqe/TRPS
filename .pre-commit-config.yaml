@@ -18,3 +18,11 @@ repos:
     hooks:
       - id: markdownlint-cli2            # сам читает .markdownlint-cli2.yaml из корня
         args: ['--fix']
+
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.9.0
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
