@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 PAYLOAD = {
     "seat_id": "desk-1",
-    "user_id": "u-1",
+    "musician_id": "u-1",
     "starts_at": "2030-10-14T09:00:00Z",
     "ends_at": "2030-10-14T12:00:00Z",
 }
