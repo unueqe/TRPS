@@ -59,9 +59,7 @@ class BookingService:
         rules.require_not_in_past(request, now)
         rules.require_advance_notice(request, now, policy.min_advance)
 
-        conflicts = self._repository.find_overlapping(
-            request.seat_id, request.period
-        )
+        conflicts = self._repository.find_overlapping(request.seat_id, request.period)
         if conflicts:
             raise SeatAlreadyBooked(f"seat {request.seat_id} is taken")
 

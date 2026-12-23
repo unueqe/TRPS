@@ -12,8 +12,7 @@ from booking.services.booking_service import BookingPolicy, BookingService
 from tests.doubles import FixedClock, SequentialIds, SpyNotifier
 
 NOW = datetime(2030, 10, 14, 8, 0, tzinfo=UTC)
-POLICY = BookingPolicy(working_hours=WorkingHours(),
-                       max_duration=timedelta(hours=8))
+POLICY = BookingPolicy(working_hours=WorkingHours(), max_duration=timedelta(hours=8))
 
 
 def _request(

@@ -1,4 +1,5 @@
 """Domain objects. No knowledge of HTTP, SQL or frameworks."""
+
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -23,11 +24,7 @@ _KIND_BY_ID_PREFIX: dict[str, SeatKind] = {"room": SeatKind.MEETING_ROOM}
 
 def seat_kind_of(seat_id: SeatId) -> SeatKind:
     return next(
-        (
-            kind
-            for prefix, kind in _KIND_BY_ID_PREFIX.items()
-            if seat_id.startswith(prefix)
-        ),
+        (kind for prefix, kind in _KIND_BY_ID_PREFIX.items() if seat_id.startswith(prefix)),
         SeatKind.DESK,
     )
 

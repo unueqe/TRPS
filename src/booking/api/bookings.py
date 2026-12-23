@@ -24,46 +24,29 @@ async def create_booking(payload: dict) -> dict:
     if "user_id" not in payload or not payload["user_id"]:
         raise HTTPException(status_code=422, detail="user_id is required")
     if "starts_at" not in payload or "ends_at" not in payload:
-        raise HTTPException(
-            status_code=422, detail="starts_at and ends_at are required"
-        )
+        raise HTTPException(status_code=422, detail="starts_at and ends_at are required")
 
     seat_id = str(payload["seat_id"])
     user_id = str(payload["user_id"])
     try:
-        starts_at = datetime.fromisoformat(
-            str(payload["starts_at"]).replace("Z", "+00:00")
-        )
-        ends_at = datetime.fromisoformat(
-            str(payload["ends_at"]).replace("Z", "+00:00")
-        )
+        starts_at = datetime.fromisoformat(str(payload["starts_at"]).replace("Z", "+00:00"))
+        ends_at = datetime.fromisoformat(str(payload["ends_at"]).replace("Z", "+00:00"))
     except ValueError:
-        raise HTTPException(
-            status_code=422, detail="bad datetime format") from None
+        raise HTTPException(status_code=422, detail="bad datetime format") from None
 
     # Rules
     if ends_at <= starts_at:
-        raise HTTPException(
-            status_code=422, detail="ends_at must be after starts_at"
-        )
+        raise HTTPException(status_code=422, detail="ends_at must be after starts_at")
     if (ends_at - starts_at).total_seconds() < 1800:
-        raise HTTPException(
-            status_code=422, detail="booking is shorter than 30 minutes"
-        )
+        raise HTTPException(status_code=422, detail="booking is shorter than 30 minutes")
 
     if seat_id.startswith("room"):
         if (ends_at - starts_at).total_seconds() > 10800:
-            raise HTTPException(
-                status_code=422, detail="meeting room: 3 hours max"
-            )
+            raise HTTPException(status_code=422, detail="meeting room: 3 hours max")
         if starts_at.hour < 9 or ends_at.hour > 20:
-            raise HTTPException(
-                status_code=422, detail="meeting room: 9 to 20"
-            )
+            raise HTTPException(status_code=422, detail="meeting room: 9 to 20")
         if (starts_at - datetime.now(UTC)).total_seconds() < 3600:
-            raise HTTPException(
-                status_code=422, detail="meeting room: book 1 hour ahead"
-            )
+            raise HTTPException(status_code=422, detail="meeting room: book 1 hour ahead")
     else:
         if (ends_at - starts_at).total_seconds() > 28800:
             raise HTTPException(status_code=422, detail="desk: 8 hours max")
@@ -80,9 +63,7 @@ async def create_booking(payload: dict) -> dict:
         other_start = datetime.fromisoformat(existing["starts_at"])
         other_end = datetime.fromisoformat(existing["ends_at"])
         if starts_at < other_end and other_start < ends_at:
-            raise HTTPException(
-                status_code=409, detail=f"seat {seat_id} is taken"
-            )
+            raise HTTPException(status_code=409, detail=f"seat {seat_id} is taken")
 
     # Save
     booking_id = str(uuid.uuid4())

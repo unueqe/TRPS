@@ -1,4 +1,5 @@
 """Booking rules. Pure functions of their arguments."""
+
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
@@ -26,9 +27,7 @@ def require_valid_period(request: BookingRequest) -> None:
         raise InvalidPeriod("booking is shorter than the minimum slot")
 
 
-def require_within_working_hours(
-    request: BookingRequest, hours: WorkingHours
-) -> None:
+def require_within_working_hours(request: BookingRequest, hours: WorkingHours) -> None:
     if not hours.contains(request.period.starts_at):
         raise OutsideWorkingHours("start is outside working hours")
     if not hours.contains(request.period.ends_at):
@@ -46,10 +45,7 @@ def require_not_in_past(request: BookingRequest, now: datetime) -> None:
         raise InvalidPeriod("booking starts in the past")
 
 
-def require_advance_notice(
-    request: BookingRequest, now: datetime, notice: timedelta
-) -> None:
+def require_advance_notice(request: BookingRequest, now: datetime, notice: timedelta) -> None:
     """Some seats must be booked in advance: a meeting room an hour ahead."""
     if request.period.starts_at - now < notice:
-        raise InvalidPeriod(
-            f"booking must be made at least {notice} in advance")
+        raise InvalidPeriod(f"booking must be made at least {notice} in advance")
