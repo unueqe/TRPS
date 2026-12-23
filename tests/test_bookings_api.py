@@ -4,8 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 PAYLOAD = {
-    "seat_id": "desk-1",
-    "musician_id": "u-1",
+    "room_id": "standard-1",
+    "musician_id": "m-1",
     "starts_at": "2030-10-14T09:00:00Z",
     "ends_at": "2030-10-14T12:00:00Z",
 }
@@ -15,7 +15,7 @@ def test_booking_is_created(client: TestClient) -> None:
     response = client.post("/bookings", json=PAYLOAD)
     assert response.status_code == 201
     body = response.json()
-    assert body["seat_id"] == "desk-1"
+    assert body["room_id"] == "standard-1"
     assert body["id"]
 
 

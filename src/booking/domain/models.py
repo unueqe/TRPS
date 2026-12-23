@@ -2,42 +2,24 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
 from typing import NewType
 
 from booking.domain.errors import InvalidPeriod
 
 BookingId = NewType("BookingId", str)
-SeatId = NewType("SeatId", str)
-MusicianId = NewType("MusicianId", str)  # per ubiquitous language
-
-
-class SeatKind(StrEnum):
-    DESK = "desk"
-    MEETING_ROOM = "meeting_room"
-
-
-# Until seats are stored (LR 4A) the kind is encoded in the seat id,
-# as in the original code: "room-1" is a meeting room, anything else a desk.
-_KIND_BY_ID_PREFIX: dict[str, SeatKind] = {"room": SeatKind.MEETING_ROOM}
-
-
-def seat_kind_of(seat_id: SeatId) -> SeatKind:
-    return next(
-        (kind for prefix, kind in _KIND_BY_ID_PREFIX.items() if seat_id.startswith(prefix)),
-        SeatKind.DESK,
-    )
+RoomId = NewType("RoomId", str)
+MusicianId = NewType("MusicianId", str)
 
 
 @dataclass(frozen=True, slots=True)
 class TimeRange:
-    """A half-open interval [starts_at, ends_at)."""
+    """A half-open interval [starts_at, ends_at). Touching intervals do not overlap."""
 
     starts_at: datetime
     ends_at: datetime
 
     def __post_init__(self) -> None:
-        """Invariant of the value: an empty or reversed interval cannot exist."""
+        """Invariant: an empty or reversed interval cannot exist."""
         if self.ends_at <= self.starts_at:
             raise InvalidPeriod("end must be after start")
 
@@ -52,7 +34,7 @@ class TimeRange:
 
 @dataclass(frozen=True, slots=True)
 class BookingRequest:
-    seat_id: SeatId
+    room_id: RoomId
     musician_id: MusicianId
     period: TimeRange
 
@@ -60,9 +42,9 @@ class BookingRequest:
 @dataclass(frozen=True, slots=True)
 class Booking:
     id: BookingId
-    seat_id: SeatId
+    room_id: RoomId
     musician_id: MusicianId
     period: TimeRange
 
     def conflicts_with(self, other: "Booking") -> bool:
-        return self.seat_id == other.seat_id and self.period.overlaps(other.period)
+        return self.room_id == other.room_id and self.period.overlaps(other.period)

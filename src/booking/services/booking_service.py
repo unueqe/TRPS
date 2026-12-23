@@ -1,19 +1,13 @@
 """The create-booking scenario. Knows nothing about HTTP or SQL."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 
 import structlog
 
 from booking.domain import rules
-from booking.domain.errors import SeatAlreadyBooked
-from booking.domain.models import (
-    Booking,
-    BookingRequest,
-    SeatKind,
-    seat_kind_of,
-)
+from booking.domain.errors import RoomAlreadyBooked
+from booking.domain.models import Booking, BookingRequest
 from booking.domain.rules import WorkingHours
 from booking.ports.clock import Clock, IdGenerator
 from booking.ports.notifier import Notifier
@@ -22,14 +16,10 @@ from booking.ports.repository import BookingRepository
 
 @dataclass(frozen=True, slots=True)
 class BookingPolicy:
-    """Limits that depend on the kind of seat."""
+    """Limits for booking a room."""
 
     working_hours: WorkingHours
     max_duration: timedelta
-    min_advance: timedelta = timedelta(0)
-
-
-PolicyFor = Callable[[SeatKind], BookingPolicy]
 
 
 class BookingService:
@@ -41,31 +31,31 @@ class BookingService:
         clock: Clock,
         ids: IdGenerator,
         notifier: Notifier,
-        policy_for: PolicyFor,
     ) -> None:
         self._repository = repository
         self._clock = clock
         self._ids = ids
         self._notifier = notifier
-        self._policy_for = policy_for
+        self._policy = BookingPolicy(
+            working_hours=WorkingHours(),
+            max_duration=timedelta(hours=8),
+        )
 
     def create(self, request: BookingRequest) -> Booking:
-        policy = self._policy_for(seat_kind_of(request.seat_id))
         now = self._clock.now()
 
         rules.require_valid_period(request)
-        rules.require_within_working_hours(request, policy.working_hours)
-        rules.require_duration_at_most(request, policy.max_duration)
+        rules.require_within_working_hours(request, self._policy.working_hours)
+        rules.require_duration_at_most(request, self._policy.max_duration)
         rules.require_not_in_past(request, now)
-        rules.require_advance_notice(request, now, policy.min_advance)
 
-        conflicts = self._repository.find_overlapping(request.seat_id, request.period)
+        conflicts = self._repository.find_overlapping(request.room_id, request.period)
         if conflicts:
-            raise SeatAlreadyBooked(f"seat {request.seat_id} is taken")
+            raise RoomAlreadyBooked(f"room {request.room_id} is taken")
 
         booking = Booking(
             id=self._ids.next_id(),
-            seat_id=request.seat_id,
+            room_id=request.room_id,
             musician_id=request.musician_id,
             period=request.period,
         )
@@ -75,6 +65,6 @@ class BookingService:
         structlog.get_logger().info(
             "booking_created",
             booking_id=booking.id,
-            seat_id=booking.seat_id,
+            room_id=booking.room_id,
         )
         return booking

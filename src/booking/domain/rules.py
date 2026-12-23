@@ -43,9 +43,3 @@ def require_not_in_past(request: BookingRequest, now: datetime) -> None:
     """`now` is an argument, not a call to the system clock."""
     if request.period.starts_at < now:
         raise InvalidPeriod("booking starts in the past")
-
-
-def require_advance_notice(request: BookingRequest, now: datetime, notice: timedelta) -> None:
-    """Some seats must be booked in advance: a meeting room an hour ahead."""
-    if request.period.starts_at - now < notice:
-        raise InvalidPeriod(f"booking must be made at least {notice} in advance")

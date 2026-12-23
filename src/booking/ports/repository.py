@@ -2,10 +2,9 @@
 
 from typing import Protocol
 
-from booking.domain.models import Booking, SeatId, TimeRange
+from booking.domain.models import Booking, RoomId, TimeRange
 
 
 class BookingRepository(Protocol):
     def add(self, booking: Booking) -> None: ...
-
-    def find_overlapping(self, seat_id: SeatId, period: TimeRange) -> list[Booking]: ...
+    def find_overlapping(self, room_id: RoomId, period: TimeRange) -> list[Booking]: ...

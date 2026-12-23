@@ -17,5 +17,5 @@ class BookingTooLong(DomainError):
     """The interval exceeds the allowed duration."""
 
 
-class SeatAlreadyBooked(DomainError):
-    """Another booking occupies the seat for an intersecting interval."""
+class RoomAlreadyBooked(DomainError):
+    """Another booking occupies the room for an intersecting interval."""
