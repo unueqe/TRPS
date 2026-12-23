@@ -106,7 +106,7 @@ def test_booking_starting_a_minute_ago_is_rejected() -> None:
     ids=["at-limit", "above-limit"],
 )
 def test_duration_limit_boundary(
-    service: tuple[BookingService, SpyNotifier], hours: int, expected
+    service: tuple[BookingService, SpyNotifier], hours: int, expected: type[Exception] | None
 ) -> None:
     booking_service, _ = service
     request = _request(start_hour=9, hours=hours)

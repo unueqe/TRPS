@@ -4,20 +4,21 @@ import smtplib
 import uuid
 from datetime import UTC, datetime
 from email.message import EmailMessage
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
 router = APIRouter(tags=["bookings"])
 
 # Storage: module-level dictionary
-_BOOKINGS: dict[str, dict] = {}
+_BOOKINGS: dict[str, dict[str, Any]] = {}
 
 SMTP_HOST = "localhost"
 SMTP_PORT = 1025
 
 
 @router.post("/bookings", status_code=201)
-async def create_booking(payload: dict) -> dict:
+async def create_booking(payload: dict[str, Any]) -> dict[str, Any]:
     # Parse input data
     if "seat_id" not in payload or not payload["seat_id"]:
         raise HTTPException(status_code=422, detail="seat_id is required")
@@ -103,7 +104,7 @@ async def create_booking(payload: dict) -> dict:
 
 
 @router.get("/bookings/{booking_id}")
-async def get_booking(booking_id: str) -> dict:
+async def get_booking(booking_id: str) -> dict[str, Any]:
     if booking_id not in _BOOKINGS:
         raise HTTPException(status_code=404, detail="not found")
     booking = _BOOKINGS[booking_id]
