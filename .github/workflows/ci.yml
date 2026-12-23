@@ -155,11 +155,13 @@ jobs:
         run: uv run ruff check .
 
       - name: Type check
-        run: uv run mypy src/
+        run: uv run mypy src/ tests/
 
       - name: Tests
-        run: uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=70
+        run: uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81
 
+      - name: Ubiquitous language check
+        run: ./scripts/check-ubiquitous-language.sh
 
   image:
     name: Docker image builds
