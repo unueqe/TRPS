@@ -1,5 +1,6 @@
 """The create-booking scenario. Knows nothing about HTTP or SQL."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -22,6 +23,9 @@ class BookingPolicy:
     max_duration: timedelta
 
 
+PolicyFor = Callable[[str], BookingPolicy]
+
+
 class BookingService:
     """Creates bookings. Knows nothing about HTTP or SQL."""
 
@@ -31,22 +35,21 @@ class BookingService:
         clock: Clock,
         ids: IdGenerator,
         notifier: Notifier,
+        policy_for: PolicyFor,
     ) -> None:
         self._repository = repository
         self._clock = clock
         self._ids = ids
         self._notifier = notifier
-        self._policy = BookingPolicy(
-            working_hours=WorkingHours(),
-            max_duration=timedelta(hours=8),
-        )
+        self._policy_for = policy_for
 
     def create(self, request: BookingRequest) -> Booking:
+        policy = self._policy_for(request.room_id)
         now = self._clock.now()
 
         rules.require_valid_period(request)
-        rules.require_within_working_hours(request, self._policy.working_hours)
-        rules.require_duration_at_most(request, self._policy.max_duration)
+        rules.require_within_working_hours(request, policy.working_hours)
+        rules.require_duration_at_most(request, policy.max_duration)
         rules.require_not_in_past(request, now)
 
         conflicts = self._repository.find_overlapping(request.room_id, request.period)

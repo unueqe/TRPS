@@ -8,6 +8,7 @@ from booking.adapters.in_memory_repository import InMemoryBookingRepository
 from booking.domain.errors import BookingTooLong, InvalidPeriod, RoomAlreadyBooked
 from booking.domain.models import BookingRequest, MusicianId, RoomId, TimeRange
 from booking.services.booking_service import BookingService
+from booking.services.policies import policy_for
 from tests.doubles import FixedClock, SequentialIds, SpyNotifier
 
 NOW = datetime(2030, 10, 14, 8, 0, tzinfo=UTC)
@@ -33,6 +34,7 @@ def service() -> tuple[BookingService, SpyNotifier]:
             clock=FixedClock(NOW),
             ids=SequentialIds(),
             notifier=notifier,
+            policy_for=policy_for,
         ),
         notifier,
     )
@@ -54,7 +56,7 @@ def test_second_booking_on_the_same_room_is_rejected(
 
 
 def test_touching_intervals_do_not_conflict(service: tuple[BookingService, SpyNotifier]) -> None:
-    """Half-open semantics: 9:00–12:00 and 12:00–14:00 coexist."""
+    """Half-open semantics: 9:00-12:00 and 12:00-14:00 coexist."""
     booking_service, _ = service
     booking_service.create(_request(start_hour=9, hours=3))
     booking = booking_service.create(_request(start_hour=12, hours=2))
@@ -91,6 +93,7 @@ def test_booking_starting_a_minute_ago_is_rejected() -> None:
         clock=FixedClock(NOW.replace(hour=9, minute=1)),
         ids=SequentialIds(),
         notifier=notifier,
+        policy_for=policy_for,
     )
     with pytest.raises(InvalidPeriod):
         booking_service.create(_request(start_hour=9, hours=2))
@@ -113,3 +116,11 @@ def test_duration_limit_boundary(
     else:
         with pytest.raises(expected):
             booking_service.create(request)
+
+
+def test_policy_for_returns_default_policy() -> None:
+    """Strategy mechanism is in place: policy is selected by room_id."""
+    policy = policy_for("any-room-id")
+    assert policy.max_duration == timedelta(hours=8)
+    assert policy.working_hours.opens_at.hour == 8
+    assert policy.working_hours.closes_at.hour == 22

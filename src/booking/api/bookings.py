@@ -1,13 +1,12 @@
 """HTTP layer: translates requests into the scenario and errors into status codes."""
 
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from booking.adapters.in_memory_repository import InMemoryBookingRepository
-from booking.adapters.logging_notifier import LoggingNotifier
-from booking.adapters.system_clock import SystemClock, UuidIdGenerator
+from booking.api.dependencies import get_booking_service
 from booking.domain.errors import (
     BookingTooLong,
     DomainError,
@@ -27,8 +26,6 @@ _STATUS_BY_ERROR: dict[type[DomainError], int] = {
     RoomAlreadyBooked: 409,
 }
 
-_repository = InMemoryBookingRepository()
-
 
 class CreateBookingRequest(BaseModel):
     room_id: str = Field(min_length=1, max_length=64)
@@ -46,13 +43,9 @@ class BookingResponse(BaseModel):
 
 
 @router.post("/bookings", status_code=201, response_model=BookingResponse)
-async def create_booking(payload: CreateBookingRequest) -> BookingResponse:
-    service = BookingService(
-        repository=_repository,
-        clock=SystemClock(),
-        ids=UuidIdGenerator(),
-        notifier=LoggingNotifier(),
-    )
+async def create_booking(
+    payload: CreateBookingRequest, service: Annotated[BookingService, Depends(get_booking_service)]
+) -> BookingResponse:
     try:
         request = BookingRequest(
             room_id=RoomId(payload.room_id),
