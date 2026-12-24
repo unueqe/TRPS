@@ -121,6 +121,6 @@ def test_duration_limit_boundary(
 def test_policy_for_returns_default_policy() -> None:
     """Strategy mechanism is in place: policy is selected by room_id."""
     policy = policy_for("any-room-id")
-    assert policy.max_duration == timedelta(hours=8)
+    assert policy.max_duration == timedelta(hours=4)
     assert policy.working_hours.opens_at.hour == 8
     assert policy.working_hours.closes_at.hour == 22
