@@ -27,9 +27,7 @@ from booking.domain.rules import (
 NOW = datetime(2030, 10, 14, 8, 0, tzinfo=UTC)
 
 
-def _request(
-    *, room: str = "standard-1", start_hour: int = 9, hours: int = 3
-) -> BookingRequest:
+def _request(*, room: str = "standard-1", start_hour: int = 9, hours: int = 3) -> BookingRequest:
     starts_at = NOW.replace(hour=start_hour)
     return BookingRequest(
         room_id=RoomId(room),
