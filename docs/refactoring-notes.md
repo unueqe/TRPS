@@ -126,5 +126,6 @@
 | Единый язык | `scripts/check-ubiquitous-language.sh` | 0 нарушений | PASSED | Запрещённые слова не возвращаются |
 | Проверка типов | `pyproject.toml`, `mypy --strict` | 0 ошибок | 0 | Протоколы и NewType работают |
 | Форматирование | `pyproject.toml`, `ruff format` | 0 отклонений | 0 | Стиль единообразен |
+| Границы слоёв | `scripts/check-boundaries.sh` | 0 нарушений | PASSED | `domain` и `services` не зависят от фреймворков (ADR-0003) |
 
 Все проверки запускаются в GitHub Actions при каждом PR и push в `main`.
