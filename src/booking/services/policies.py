@@ -8,7 +8,7 @@ from booking.services.booking_service import BookingPolicy
 # Unified policy for all rooms in the current domain.
 DEFAULT_POLICY = BookingPolicy(
     working_hours=WorkingHours(opens_at=time(8, 0), closes_at=time(22, 0)),
-    max_duration=timedelta(hours=8),
+    max_duration=timedelta(hours=4),
 )
 
 # Strategy table: currently contains only one entry.

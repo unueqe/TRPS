@@ -8,7 +8,7 @@ from booking.domain.models import BookingRequest
 
 DEFAULT_OPENS_AT = time(8, 0)
 DEFAULT_CLOSES_AT = time(22, 0)
-DEFAULT_MAX_DURATION = timedelta(hours=8)
+DEFAULT_MAX_DURATION = timedelta(hours=4)
 DEFAULT_MIN_DURATION = timedelta(minutes=30)
 
 

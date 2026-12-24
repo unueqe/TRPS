@@ -101,7 +101,7 @@ def test_booking_starting_a_minute_ago_is_rejected() -> None:
 
 @pytest.mark.parametrize(
     ("hours", "expected"),
-    [(8, None), (9, BookingTooLong)],
+    [(4, None), (5, BookingTooLong)],
     ids=["at-limit", "above-limit"],
 )
 def test_duration_limit_boundary(
