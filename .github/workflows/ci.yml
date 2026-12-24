@@ -161,10 +161,10 @@ jobs:
         run: uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81
 
       - name: Boundary check
-        run: ./scripts/check-boundaries.sh
+        run: bash ./scripts/check-boundaries.sh
 
       - name: Ubiquitous language check
-        run: ./scripts/check-ubiquitous-language.sh
+        run: bash ./scripts/check-ubiquitous-language.sh
 
   image:
     name: Docker image builds
