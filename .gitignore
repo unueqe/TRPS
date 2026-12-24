@@ -23,6 +23,13 @@ build/
 out/
 node_modules/
 __pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.py[cod]
 *.pyc
 
 

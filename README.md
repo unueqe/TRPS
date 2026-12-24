@@ -17,7 +17,58 @@
 
 ## Как запустить
 
->Проект находится на стадии проектирования.
+### Требования
+
+- Python 3.13 — ставится командой `uv python install` по файлу `.python-version`
+- [uv](https://docs.astral.sh/uv/) — менеджер зависимостей
+- Docker с Compose — для базы данных
+
+### Локально
+
+```bash
+uv sync                      # поставить зависимости по uv.lock
+cp .env.example .env         # создать локальную конфигурацию
+docker compose up -d db      # поднять только базу данных
+uv run python -m booking     # запустить сервис
+```
+
+Сервис доступен на `http://localhost:8080`, описание API — на `http://localhost:8080/docs`.
+
+### Полностью в контейнерах
+
+```bash
+docker compose up -d --build
+curl http://localhost:8080/health
+```
+
+### Тесты
+
+```bash
+uv run pytest                                                                  # весь набор
+uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81  # с покрытием
+```
+
+### Проверки качества
+
+```bash
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy src/ tests/
+./scripts/check-boundaries.sh
+./scripts/check-ubiquitous-language.sh
+```
+
+## Конфигурация
+
+| Переменная | Обязательна | По умолчанию | Назначение |
+|---|---|---|---|
+| `DATABASE_URL` | да | — | Адрес PostgreSQL |
+| `PORT` | нет | `8080` | Порт сервиса |
+| `LOG_LEVEL` | нет | `info` | `debug` / `info` / `warning` / `error` |
+| `ENVIRONMENT` | нет | `development` | `development` / `test` / `production` |
+| `APP_VERSION` | нет | `0.0.0-dev` | Подставляется при сборке образа |
+
+Сервис **не стартует**, если `DATABASE_URL` не задана или в `.env` встретилось неизвестное имя переменной. Опечатка в имени переменной окружения (`compose.yaml`, оболочка) **не** обнаруживается — сверяйте имена с этой таблицей.
 
 ## Как внести изменение
 
@@ -52,4 +103,5 @@ pre-commit install
 | [docs/roadmap.md](docs/roadmap.md) | Дорожная карта |
 | [docs/gantt.md](docs/gantt.md) | План семестра |
 | [docs/process.md](docs/process.md) | Процесс команды, DoR, DoD |
+| [docs/refactoring-notes.md](docs/refactoring-notes.md) | Заметки по рефакторингу |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | Журнал изменений |

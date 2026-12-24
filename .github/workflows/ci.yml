@@ -13,11 +13,9 @@ jobs:
     name: Проверка документации
     runs-on: ubuntu-latest
 
-
     steps:
       - name: Получить код
         uses: actions/checkout@v4
-
 
       - name: Проверить наличие обязательных файлов
         run: |
@@ -36,7 +34,6 @@ jobs:
           done
           echo "Все обязательные файлы на месте"
 
-
       - name: Проверить, что нет пробелов в конце строк
         run: |
           if grep -rnI --include='*.md' ' $' . ; then
@@ -44,7 +41,6 @@ jobs:
             exit 1
           fi
           echo "Пробелов в конце строк нет"
-
 
       - name: Проверить, что файлы заканчиваются переводом строки
         run: |
@@ -58,7 +54,6 @@ jobs:
           done < <(find . -name '*.md' -not -path './.git/*')
           exit $fail
 
-
       - name: Проверить, что нет незакрытых конфликтов слияния
         run: |
           if grep -rnI -E '^(<<<<<<<|=======|>>>>>>>)' --include='*.md' . ; then
@@ -66,7 +61,6 @@ jobs:
             exit 1
           fi
           echo "Маркеров конфликта нет"
-
 
       - name: Проверить, что нет похожего на секреты
         run: |
@@ -76,7 +70,6 @@ jobs:
             exit 1
           fi
           echo "Секретов не обнаружено"
-
 
       - name: Проверить оформление Markdown
         uses: DavidAnson/markdownlint-cli2-action@v16
@@ -140,3 +133,55 @@ jobs:
               || { echo "$(basename "$file") отсутствует в указателе"; failed=1; }
           done
           exit $failed
+
+  backend:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --frozen
+
+      - name: Format check
+        run: uv run ruff format --check .
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Type check
+        run: uv run mypy src/ tests/
+
+      - name: Tests
+        run: uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81
+
+      - name: Boundary check
+        run: bash ./scripts/check-boundaries.sh
+
+      - name: Ubiquitous language check
+        run: bash ./scripts/check-ubiquitous-language.sh
+
+  image:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t booking:ci .
+
+      - name: Container answers /health
+        run: |
+          docker run -d --name probe \
+            -e DATABASE_URL=postgresql://b:b@localhost:5432/b \
+            -p 8080:8080 booking:ci
+          for i in $(seq 1 20); do
+            curl -fsS http://localhost:8080/health && break || sleep 1
+          done
+          curl -fsS http://localhost:8080/health
+          docker rm -f probe
