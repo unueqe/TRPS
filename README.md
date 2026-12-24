@@ -103,4 +103,5 @@ pre-commit install
 | [docs/roadmap.md](docs/roadmap.md) | Дорожная карта |
 | [docs/gantt.md](docs/gantt.md) | План семестра |
 | [docs/process.md](docs/process.md) | Процесс команды, DoR, DoD |
+| [docs/refactoring-notes.md](docs/refactoring-notes.md) | Заметки по рефакторингу |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | Журнал изменений |
