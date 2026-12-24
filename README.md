@@ -44,8 +44,8 @@ curl http://localhost:8080/health
 ### Тесты
 
 ```bash
-uv run pytest                                               # весь набор
-uv run pytest --cov=src/booking --cov-report=term-missing   # с покрытием
+uv run pytest                                                                  # весь набор
+uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81  # с покрытием
 ```
 
 ### Проверки качества
@@ -53,7 +53,9 @@ uv run pytest --cov=src/booking --cov-report=term-missing   # с покрыти�
 ```bash
 uv run ruff format --check .
 uv run ruff check .
-uv run mypy src/
+uv run mypy src/ tests/
+./scripts/check-boundaries.sh
+./scripts/check-ubiquitous-language.sh
 ```
 
 ## Конфигурация
