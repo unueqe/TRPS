@@ -26,10 +26,15 @@
 ### Локально
 
 ```bash
-uv sync                      # поставить зависимости по uv.lock
-cp .env.example .env         # создать локальную конфигурацию
-docker compose up -d db      # поднять только базу данных
-uv run python -m booking     # запустить сервис
+uv sync                                  # поставить зависимости по uv.lock
+cp .env.example .env                     # создать локальную конфигурацию
+docker compose up -d db                  # поднять только базу данных
+# для подключения с машины раскомментируйте ports у db в compose.yaml
+uv run alembic upgrade head              # применить миграции
+for f in seeds/*.sql; do
+  docker compose exec -T db psql -U booking -d booking < "$f"
+done
+uv run python -m booking                 # запустить сервис
 ```
 
 Сервис доступен на `http://localhost:8080`, описание API — на `http://localhost:8080/docs`.
@@ -38,12 +43,49 @@ uv run python -m booking     # запустить сервис
 
 ```bash
 docker compose up -d --build
+docker compose run --rm --no-deps api alembic upgrade head
+for f in seeds/*.sql; do
+  docker compose exec -T db psql -U booking -d booking < "$f"
+done
 curl http://localhost:8080/health
+```
+
+Схема и данные для разработки загружаются повторяемо: Alembic не применяет
+уже применённые версии, а `seeds/*.sql` используют `ON CONFLICT (id) DO NOTHING`.
+
+### Проверка сохранности после перезапуска
+
+Требование `NFR-04`: подтверждённая бронь должна пережить перезапуск сервиса.
+Для конфигурации в контейнерах:
+
+```bash
+curl -s -X POST http://localhost:8080/bookings -H 'Content-Type: application/json' -d '{
+  "room_id": "11111111-1111-1111-1111-111111111111",
+  "musician_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+  "starts_at": "2030-10-14T09:00:00Z",
+  "ends_at": "2030-10-14T12:00:00Z"}'
+docker compose exec -T db psql -U booking -d booking \
+  -c "SELECT id, status FROM bookings ORDER BY created_at DESC LIMIT 1;"
+docker compose restart api
+# Повторная бронь того же интервала после перезапуска: 409 ожидаем.
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:8080/bookings \
+  -H 'Content-Type: application/json' -d '{
+  "room_id": "11111111-1111-1111-1111-111111111111",
+  "musician_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+  "starts_at": "2030-10-14T09:00:00Z",
+  "ends_at": "2030-10-14T12:00:00Z"}'
 ```
 
 ### Тесты
 
+Для интеграционных тестов и тестов миграций нужен Docker: они поднимают
+один PostgreSQL в контейнере на прогон. Сценарий и HTTP-тесты работают
+на хранилище в памяти без базы данных.
+
 ```bash
+uv run pytest tests/test_booking_service.py -q                  # сценарий без базы
+uv run pytest tests/test_postgres_booking_repository.py -q      # хранилище на PostgreSQL
+uv run pytest tests/test_migrations.py -q                       # миграции и откат
 uv run pytest                                                                  # весь набор
 uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81  # с покрытием
 ```
@@ -94,6 +136,7 @@ pre-commit install
 |---|---|
 | [docs/architecture/overview.md](docs/architecture/overview.md) | **Начните отсюда**: что за система, из чего, какие решения |
 | [docs/architecture/README.md](docs/architecture/README.md) | Диаграммы (C4, сценарий, модель данных): указатель и результат сверки |
+| [docs/architecture/data-notes.md](docs/architecture/data-notes.md) | Расхождения схемы с моделью ЛР 2Г, планы запросов, «расширяй-затем-сжимай» |
 | [docs/api/resources.md](docs/api/resources.md) | Перечень ресурсов и операций REST API |
 | [docs/requirements.md](docs/requirements.md) | Проблема, персоны, путь пользователя, MVP, границы |
 | [docs/traceability.md](docs/traceability.md) | Требование → решение → код → проверка |

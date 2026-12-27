@@ -52,7 +52,7 @@ async def create_booking(
             musician_id=MusicianId(payload.musician_id),
             period=TimeRange(payload.starts_at, payload.ends_at),
         )
-        booking = service.create(request)
+        booking = await service.create(request)
     except tuple(_STATUS_BY_ERROR) as error:
         raise HTTPException(status_code=_STATUS_BY_ERROR[type(error)], detail=str(error)) from error
     return BookingResponse(

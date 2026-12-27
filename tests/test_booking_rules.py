@@ -5,15 +5,28 @@ This is the lowest level of testing — rules are pure functions of their argume
 """
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
 from booking.domain.errors import (
     BookingTooLong,
+    CancellationReasonRequired,
+    InvalidAmount,
     InvalidPeriod,
     OutsideWorkingHours,
 )
-from booking.domain.models import BookingRequest, MusicianId, RoomId, TimeRange
+from booking.domain.models import (
+    Booking,
+    BookingId,
+    BookingRequest,
+    BookingStatus,
+    Cancellation,
+    MusicianId,
+    PaymentInfo,
+    RoomId,
+    TimeRange,
+)
 from booking.domain.rules import (
     DEFAULT_MAX_DURATION,
     DEFAULT_MIN_DURATION,
@@ -121,3 +134,32 @@ def test_booking_in_the_future_is_accepted() -> None:
     request = _request(start_hour=10, hours=2)
     now = NOW.replace(hour=8)
     require_not_in_past(request, now)
+
+
+def test_payment_amount_must_be_positive() -> None:
+    with pytest.raises(InvalidAmount):
+        PaymentInfo(amount=Decimal("0"))
+
+
+def test_withdrawn_booking_requires_a_reason() -> None:
+    with pytest.raises(CancellationReasonRequired):
+        Booking(
+            id=BookingId("b-1"),
+            room_id=RoomId("standard-1"),
+            musician_id=MusicianId("m-1"),
+            period=TimeRange(NOW.replace(hour=9), NOW.replace(hour=12)),
+            status=BookingStatus.WITHDRAWN,
+            cancellation=Cancellation(reason="   "),
+        )
+
+
+def test_cancelled_booking_may_have_no_reason() -> None:
+    booking = Booking(
+        id=BookingId("b-1"),
+        room_id=RoomId("standard-1"),
+        musician_id=MusicianId("m-1"),
+        period=TimeRange(NOW.replace(hour=9), NOW.replace(hour=12)),
+        status=BookingStatus.CANCELLED,
+    )
+
+    assert booking.status is BookingStatus.CANCELLED

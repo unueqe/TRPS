@@ -19,3 +19,19 @@ class BookingTooLong(DomainError):
 
 class RoomAlreadyBooked(DomainError):
     """Another booking occupies the room for an intersecting interval."""
+
+
+class RoomNotFound(DomainError):
+    """The referenced room does not exist."""
+
+
+class MusicianNotFound(DomainError):
+    """The referenced musician does not exist."""
+
+
+class InvalidAmount(DomainError):
+    """The payment amount must be positive (invariant И-3)."""
+
+
+class CancellationReasonRequired(DomainError):
+    """A booking withdrawn by the owner must have a reason (invariant И-4)."""

@@ -1,0 +1,13 @@
+Миграции схемы PostgreSQL. SQL пишется вручную, без автогенерации по моделям.
+
+Адрес базы берётся из DATABASE_URL (настройки приложения), а не из alembic.ini.
+Из корня проекта:
+
+    uv run alembic upgrade head
+    uv run alembic downgrade -1
+    uv run alembic current
+    uv run alembic history
+
+Новая миграция создаётся командой `uv run alembic revision -m "..."`; перед
+слиянием в main её можно править, после слияния — только новой миграцией.
+У каждой миграции должен быть работающий downgrade (проверяется тестом).

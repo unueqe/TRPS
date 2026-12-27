@@ -11,9 +11,9 @@
 | ID | Требование | Приоритет | Источник | Решение | Код | Проверка | Состояние |
 |---|---|---|---|---|---|---|---|
 | `FR-01` | Размещение точки владельцем | Must | Персона «Владелец» | — | — | — | Записано |
-| `FR-02` | Просмотр вариантов точек | Must | Персона «Музыкант» | [ADR-0005](adr/0005-no-cache-for-availability.md) | — | — | Записано |
-| `FR-03` | Бронирование точки на дату | Must | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md), [ADR-0005](adr/0005-no-cache-for-availability.md) | — | — | Записано |
-| `FR-04` | Оплата бронирования | Must | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
+| `FR-02` | Просмотр вариантов точек | Must | Персона «Музыкант» | [ADR-0005](adr/0005-no-cache-for-availability.md), [ADR-0006](adr/0006-data-access.md) | `migrations/versions/0001_initial_schema.py`, `migrations/versions/0002_indexes.py` | `docs/architecture/data-notes.md`: план запроса занятости зала | Спроектировано |
+| `FR-03` | Бронирование точки на дату | Must | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md), [ADR-0005](adr/0005-no-cache-for-availability.md), [ADR-0006](adr/0006-data-access.md) | `src/booking/services/booking_service.py`, `src/booking/adapters/postgres_booking_repository.py`, `src/booking/api/bookings.py`, `migrations/versions/0001_initial_schema.py` | `tests/test_booking_service.py`, `tests/test_bookings_api.py`, `tests/test_postgres_booking_repository.py` (включая `AC-03.3`) | Реализовано |
+| `FR-04` | Оплата бронирования | Must | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md), [ADR-0006](adr/0006-data-access.md) | `src/booking/domain/models.py` (`PaymentInfo`), `src/booking/adapters/postgres_booking_repository.py`, `migrations/versions/0001_initial_schema.py` | `tests/test_postgres_booking_repository.py`: чтение оплаченной брони; вебхук шлюза — ЛР 4Б | Спроектировано |
 | `FR-05` | Получение напоминания | Should | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md) | — | — | Записано |
 | `FR-06` | Ведение истории (аудит) | Should | Сторона «Эксплуатация» | [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
 | `FR-07` | Подтверждение брони с деталями | Must | Путь пользователя (обратная проверка), моделирование событий (ЛР 2Б) | [ADR-0003](adr/0003-architecture-style.md) | — | — | Записано |
@@ -28,7 +28,7 @@
 | `NFR-01` | 95 % запросов слотов ≤ 300 мс | Should | Пользователь | [ADR-0005](adr/0005-no-cache-for-availability.md); рассмотрено, не повлияло: [ADR-0002](adr/0002-backend-language.md), [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
 | `NFR-02` | Маркер на операции с бронями | Must | Заказчик | [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
 | `NFR-03` | Структурный JSON-лог | Should | Эксплуатация | — | `src/booking/logging.py`, `src/booking/api/middleware.py` | Проверка журнала, шаг 9 | Реализовано |
-| `NFR-04` | Сохранность при перезапуске | Must | Эксплуатация | [ADR-0003](adr/0003-architecture-style.md) | — | — | Записано |
+| `NFR-04` | Сохранность при перезапуске | Must | Эксплуатация | [ADR-0003](adr/0003-architecture-style.md), [ADR-0006](adr/0006-data-access.md) | `src/booking/adapters/db.py`, `src/booking/adapters/postgres_booking_repository.py`, `src/booking/api/dependencies.py`, `migrations/versions/0001_initial_schema.py` | `tests/test_postgres_booking_repository.py`, `tests/test_migrations.py`; [проверка перезапуском в README](../README.md#проверка-сохранности-после-перезапуска) | Реализовано |
 | `NFR-05` | Прогон тестов ≤ 60 с | Should | Разработка | [ADR-0001](adr/0001-record-architecture-decisions.md), [ADR-0002](adr/0002-backend-language.md), [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md), [ADR-0005](adr/0005-no-cache-for-availability.md) | `.github/workflows/ci.yml` | Порог в конвейере | Реализовано |
 | `NFR-06` | Версия и среда запущенного экземпляра доступны через API | Should | Эксплуатация | — | `src/booking/api/system.py`, `src/booking/config.py` | `tests/test_system_api.py`: запрос `GET /version` возвращает HTTP 200 и настроенные `version` и `environment` | Реализовано |
 
@@ -45,7 +45,6 @@
 
 | Критерий | Требование | Когда появится проверка |
 |---|---|---|
-| `AC-03.3` соприкасающиеся интервалы не пересекаются | `FR-03` | ЛР 3Б: тест на объект-значение интервала времени |
 | `AC-04.2` идемпотентность оплаты (повторный вебхук) | `FR-04` | ЛР 4Б / 6А: интеграционный тест с эмуляцией шлюза |
 | `AC-07.1` подтверждение с деталями (зал, время, контакты) | `FR-07` | ЛР 4Б: интеграционный тест с эмуляцией уведомлений |
 | `AC-13.1` снятие брони с указанием причины | `FR-13` | ЛР 4Б: интеграционный тест с проверкой прав и причины |

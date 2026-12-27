@@ -157,8 +157,34 @@ jobs:
       - name: Type check
         run: uv run mypy src/ tests/
 
-      - name: Tests
-        run: uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81
+      - name: Scenario tests on in-memory storage
+        run: >-
+          uv run pytest
+          --ignore=tests/test_migrations.py
+          --ignore=tests/test_postgres_booking_repository.py
+          --cov=src/booking --cov-append -q
+
+      - name: Migrations apply, roll back and apply again
+        run: uv run pytest tests/test_migrations.py --cov=src/booking --cov-append -q
+
+      - name: Integration tests against a real PostgreSQL
+        run: >-
+          uv run pytest tests/test_postgres_booking_repository.py
+          --cov=src/booking --cov-append --cov-report=term-missing --cov-fail-under=81 -q
+
+      - name: No string concatenation in SQL
+        run: |
+          if grep -rnE '(f"""|f".*SELECT|\+ *"[^"]*WHERE)' src/booking/adapters/; then
+            echo "Query data is passed only as parameters"
+            exit 1
+          fi
+
+      - name: Domain layer still independent of the driver
+        run: |
+          if grep -rn "asyncpg" src/booking/domain src/booking/services; then
+            echo "The database driver must not reach the domain logic"
+            exit 1
+          fi
 
       - name: Boundary check
         run: bash ./scripts/check-boundaries.sh
@@ -177,11 +203,22 @@ jobs:
 
       - name: Container answers /health
         run: |
-          docker run -d --name probe \
-            -e DATABASE_URL=postgresql://b:b@localhost:5432/b \
+          set -euo pipefail
+          docker network create booking-ci
+          docker run -d --name db --network booking-ci \
+            -e POSTGRES_USER=b -e POSTGRES_PASSWORD=b -e POSTGRES_DB=b \
+            postgres:17-alpine
+          trap 'docker rm -f probe db >/dev/null 2>&1 || true; docker network rm booking-ci >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if docker exec db pg_isready -U b -d b >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker run -d --name probe --network booking-ci \
+            -e DATABASE_URL=postgresql://b:b@db:5432/b \
             -p 8080:8080 booking:ci
           for i in $(seq 1 20); do
             curl -fsS http://localhost:8080/health && break || sleep 1
           done
           curl -fsS http://localhost:8080/health
-          docker rm -f probe
