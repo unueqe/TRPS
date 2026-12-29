@@ -117,6 +117,8 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if request.method == "GET" and request.url.path == "/v1/venues":
+            return _response(request, _HTTP[400])
         fields = []
         for error in exc.errors():
             loc = error["loc"]

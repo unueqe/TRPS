@@ -162,6 +162,7 @@ jobs:
           uv run pytest
           --ignore=tests/test_migrations.py
           --ignore=tests/test_postgres_booking_repository.py
+            --ignore=tests/test_postgres_api.py
           --cov=src/booking --cov-append -q
 
       - name: Migrations apply, roll back and apply again
@@ -169,7 +170,7 @@ jobs:
 
       - name: Integration tests against a real PostgreSQL
         run: >-
-          uv run pytest tests/test_postgres_booking_repository.py
+          uv run pytest tests/test_postgres_booking_repository.py tests/test_postgres_api.py
           --cov=src/booking --cov-append --cov-report=term-missing --cov-fail-under=81 -q
 
       - name: No string concatenation in SQL

@@ -1,0 +1,73 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+import asyncpg
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from booking.api.dependencies import current_actor, get_unit_of_work
+from booking.app import create_app
+from booking.config import Settings
+from booking.domain.models import Actor
+
+VENUE = "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+ROOM = "11111111-1111-1111-1111-111111111111"
+OWNER = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1"
+ALICE = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+MOD = "cccccccc-cccc-cccc-cccc-ccccccccccc1"
+
+
+@pytest.fixture
+def actors() -> list[Actor]:
+    return []
+
+
+@pytest.fixture
+async def api(
+    settings: Settings, seeded: asyncpg.Connection, actors: list[Actor]
+) -> AsyncIterator[AsyncClient]:
+    class TestTransaction:
+        @asynccontextmanager
+        async def begin(self) -> AsyncIterator[asyncpg.Connection]:
+            async with seeded.transaction():
+                yield seeded
+
+    app = create_app(settings)
+    app.dependency_overrides[get_unit_of_work] = TestTransaction
+
+    async def actor() -> Actor:
+        return actors[-1]
+
+    app.dependency_overrides[current_actor] = actor
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/v1/") as client:
+        yield client
+
+
+async def test_public_catalog(api: AsyncClient, seeded: asyncpg.Connection) -> None:
+    assert (await api.get("venues?limit=101")).status_code == 400
+    assert (await api.get("venues?query=absent")).json()["items"] == []
+    assert (await api.get("venues")).json()["items"][0]["id"] == VENUE
+    assert len((await api.get("rooms", params={"venue_id": VENUE})).json()) == 3
+    url = f"rooms/{ROOM}/slots?date=2035-02-01"
+    assert (await api.get(url)).json()[0]["available"]
+    await seeded.execute("UPDATE venues SET status='pending'")
+    assert (await api.get("venues")).json()["items"] == []
+    assert (await api.get(url)).status_code == 404
+
+
+async def test_slot_occupancy(api: AsyncClient, actors: list[Actor]) -> None:
+    actors.append(Actor(UUID(ALICE), "musician"))
+    response = await api.post(
+        "bookings",
+        json={
+            "room_id": ROOM,
+            "starts_at": "2035-02-01T10:00:00+06:00",
+            "ends_at": "2035-02-01T11:00:00+06:00",
+        },
+    )
+    assert response.status_code == 201
+    url = f"rooms/{ROOM}/slots?date=2035-02-01"
+    assert [s["available"] for s in (await api.get(url)).json()] == [True, False, True]
+    await api.post("bookings/" + response.json()["id"] + "/cancellation")
+    assert [s["available"] for s in (await api.get(url)).json()] == [True]
