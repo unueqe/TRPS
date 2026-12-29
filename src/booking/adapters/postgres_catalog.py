@@ -4,7 +4,7 @@ from uuid import UUID
 import asyncpg
 
 from booking.adapters.postgres_booking_details import PostgresBookingDetails
-from booking.domain.errors import DuplicateResource, RoomNotFound
+from booking.domain.errors import DuplicateResource, RoomNotFound, StateConflict
 from booking.domain.models import RoomId, TimeRange
 from booking.domain.pricing import Tariff
 from booking.ports.catalog import Rate, Row
@@ -121,3 +121,21 @@ class PostgresCatalog:
         """,
             [(room, day, t.start, t.end, t.rate) for day, t in rates],
         )
+
+    async def moderate(self, venue: UUID, actor: UUID, decision: str, reason: str | None) -> Row:
+        row = await self.db.fetchrow(
+            """
+            UPDATE venues SET status=$2,moderated_by=$3,moderation_reason=$4,updated_at=now()
+             WHERE id=$1 AND status='pending'
+             RETURNING id,name,address,status
+        """,
+            venue,
+            decision,
+            actor,
+            reason,
+        )
+        if row is None:
+            if await self.db.fetchval("SELECT 1 FROM venues WHERE id=$1", venue):
+                raise StateConflict
+            raise RoomNotFound
+        return dict(row)

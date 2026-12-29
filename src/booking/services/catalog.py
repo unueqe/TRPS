@@ -2,10 +2,12 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from uuid import UUID
 
+import structlog
+
 from booking.domain.errors import AccessDenied, InvalidTariffs, RoomNotFound
 from booking.domain.models import Actor, TimeRange
 from booking.domain.rules import DEFAULT_CLOSES_AT, DEFAULT_OPENS_AT
-from booking.ports.catalog import Catalog, Rate
+from booking.ports.catalog import Catalog, Rate, Row
 from booking.services.reservations import VENUE_TIME
 
 
@@ -61,3 +63,19 @@ def validate_rates(rates: list[Rate]) -> None:
             if rate.start >= rate.end or (previous is not None and rate.start < previous):
                 raise InvalidTariffs
             previous = rate.end
+
+
+async def moderate(
+    store: Catalog, actor: Actor, venue: UUID, decision: str, reason: str | None
+) -> Row:
+    if actor.role != "moderator":
+        raise AccessDenied
+    result = await store.moderate(
+        venue, actor.id, decision, reason if decision == "rejected" else None
+    )
+    structlog.get_logger().info(
+        "VenueApproved" if decision == "approved" else "VenueRejected",
+        venue_id=str(venue),
+        moderator_id=str(actor.id),
+    )
+    return result

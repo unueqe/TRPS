@@ -4,13 +4,13 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from booking.api.dependencies import current_actor, get_catalog
 from booking.domain.models import Actor
 from booking.domain.pricing import Tariff
 from booking.ports.catalog import Catalog, Rate
-from booking.services.catalog import Slot, require_owner, slots, validate_rates
+from booking.services.catalog import Slot, moderate, require_owner, slots, validate_rates
 
 router = APIRouter(prefix="/v1")
 Store = Annotated[Catalog, Depends(get_catalog, scope="function")]
@@ -141,3 +141,19 @@ async def replace_tariffs(
     validate_rates(rates)
     await store.replace_rates(id, rates)
     return data
+
+
+class ModerationInput(Input):
+    decision: Literal["approved", "rejected"]
+    reason: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def require_reason(self) -> "ModerationInput":
+        if self.decision == "rejected" and not self.reason:
+            raise ValueError("reason is required for rejection")
+        return self
+
+
+@router.post("/venues/{id}/moderation", operation_id="moderateVenue")
+async def moderate_venue(id: UUID, data: ModerationInput, actor: Principal, store: Store) -> Venue:
+    return Venue.model_validate(await moderate(store, actor, id, data.decision, data.reason))

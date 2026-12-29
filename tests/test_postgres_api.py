@@ -94,3 +94,28 @@ async def test_manage_catalog(api: AsyncClient, actors: list[Actor]) -> None:
         assert (await api.put(path, json=invalid)).status_code == 422
     actors.append(Actor(UUID(ALICE), "owner"))
     assert (await api.put(path, json=[rate])).status_code == 403
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+async def test_moderation(
+    api: AsyncClient, actors: list[Actor], decision: str, seeded: asyncpg.Connection
+) -> None:
+    actors.append(Actor(UUID(OWNER), "owner"))
+    response = await api.post("venues", json={"name": "Publication", "address": "Street"})
+    venue = response.json()["id"]
+    path = f"venues/{venue}/moderation"
+    assert (await api.post(path, json={"decision": "approved"})).status_code == 403
+    actors.append(Actor(UUID(MOD), "moderator"))
+    assert (await api.post(path, json={"decision": "rejected"})).status_code == 422
+    body = {"decision": decision}
+    if decision == "rejected":
+        body["reason"] = "x" * 500
+    assert (await api.post(path, json=body)).json()["status"] == decision
+    assert (await api.post(path, json=body)).status_code == 409
+    visible = (await api.get("venues?query=Publication")).json()["items"]
+    assert bool(visible) == (decision == "approved")
+    row = await seeded.fetchrow(
+        "SELECT moderated_by,moderation_reason FROM venues WHERE id=$1", venue
+    )
+    assert str(row["moderated_by"]) == MOD
+    assert row["moderation_reason"] == body.get("reason")
