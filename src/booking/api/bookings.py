@@ -7,24 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from booking.api.dependencies import get_booking_service
-from booking.domain.errors import (
-    BookingTooLong,
-    DomainError,
-    InvalidPeriod,
-    OutsideWorkingHours,
-    RoomAlreadyBooked,
-)
 from booking.domain.models import BookingRequest, MusicianId, RoomId, TimeRange
 from booking.services.booking_service import BookingService
 
 router = APIRouter(tags=["bookings"])
-
-_STATUS_BY_ERROR: dict[type[DomainError], int] = {
-    InvalidPeriod: 422,
-    OutsideWorkingHours: 422,
-    BookingTooLong: 422,
-    RoomAlreadyBooked: 409,
-}
 
 
 class CreateBookingRequest(BaseModel):
@@ -46,15 +32,12 @@ class BookingResponse(BaseModel):
 async def create_booking(
     payload: CreateBookingRequest, service: Annotated[BookingService, Depends(get_booking_service)]
 ) -> BookingResponse:
-    try:
-        request = BookingRequest(
-            room_id=RoomId(payload.room_id),
-            musician_id=MusicianId(payload.musician_id),
-            period=TimeRange(payload.starts_at, payload.ends_at),
-        )
-        booking = await service.create(request)
-    except tuple(_STATUS_BY_ERROR) as error:
-        raise HTTPException(status_code=_STATUS_BY_ERROR[type(error)], detail=str(error)) from error
+    request = BookingRequest(
+        room_id=RoomId(payload.room_id),
+        musician_id=MusicianId(payload.musician_id),
+        period=TimeRange(payload.starts_at, payload.ends_at),
+    )
+    booking = await service.create(request)
     return BookingResponse(
         id=booking.id,
         room_id=booking.room_id,

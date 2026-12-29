@@ -1,0 +1,69 @@
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from httpx2 import Response
+
+from booking.domain.errors import MusicianNotFound, RoomNotFound
+
+PAYLOAD = {
+    "room_id": "standard-1",
+    "musician_id": "m-1",
+    "starts_at": "2030-10-14T09:00:00Z",
+    "ends_at": "2030-10-14T12:00:00Z",
+}
+
+
+def assert_problem(response: Response, status: int, code: str) -> None:
+    assert response.status_code == status
+    assert response.headers["content-type"] == "application/problem+json"
+    body = response.json()
+    assert body["status"] == status
+    assert body["title"]
+    assert body["type"] == f"urn:trps:problem:{code}"
+    assert body["request_id"] == response.headers["X-Request-Id"]
+
+
+def test_conflict(client: TestClient) -> None:
+    assert client.post("/bookings", json=PAYLOAD).status_code == 201
+    response = client.post("/bookings", json=PAYLOAD, headers={"X-Request-Id": "demo-1"})
+    assert_problem(response, 409, "room-already-booked")
+    assert response.json()["request_id"] == "demo-1"
+
+
+def test_validation_fields(client: TestClient) -> None:
+    response = client.post("/bookings", json={"starts_at": "private-input"})
+    assert_problem(response, 422, "validation")
+    assert "private-input" not in response.text
+    assert {e["field"] for e in response.json()["errors"]} >= {"starts_at", "ends_at"}
+
+
+def test_period_error(client: TestClient) -> None:
+    response = client.post("/bookings", json={**PAYLOAD, "ends_at": PAYLOAD["starts_at"]})
+    assert_problem(response, 422, "validation")
+    assert "ends_at" in {e["field"] for e in response.json()["errors"]}
+
+
+def test_router_errors(client: TestClient) -> None:
+    assert_problem(client.get("/unknown"), 404, "missing")
+    response = client.post("/health")
+    assert_problem(response, 405, "http-405")
+    assert "GET" in response.headers["allow"]
+
+
+@pytest.mark.parametrize("error", [RoomNotFound, MusicianNotFound, RuntimeError])
+def test_safe_failure(client: TestClient, error: type[Exception]) -> None:
+    app = client.app
+    assert isinstance(app, FastAPI)
+
+    @app.get("/failure")
+    async def fail() -> None:
+        raise error("private-database-detail")
+
+    with TestClient(app, raise_server_exceptions=False) as probe:
+        response = probe.get("/failure", headers={"X-Request-Id": "demo-2"})
+    if error is RuntimeError:
+        assert_problem(response, 500, "internal")
+    else:
+        assert_problem(response, 404, "missing")
+    assert response.json()["request_id"] == "demo-2"
+    assert "private-database-detail" not in response.text

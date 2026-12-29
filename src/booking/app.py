@@ -9,6 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from booking.adapters.db import create_pool
 from booking.api import bookings, system
+from booking.api.errors import install_error_handlers
 from booking.api.middleware import request_context
 from booking.config import Settings, get_settings
 from booking.logging import configure_logging
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
+    install_error_handlers(app)
     app.add_middleware(BaseHTTPMiddleware, dispatch=request_context)
     app.include_router(system.router)
     app.include_router(bookings.router)
