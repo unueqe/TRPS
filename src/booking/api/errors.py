@@ -25,6 +25,17 @@ _VALIDATION = Problem(422, "validation", "Ошибка проверки данн
 _INTERNAL = Problem(500, "internal", "Внутренняя ошибка сервера")
 
 _DOMAIN: dict[type[errors.DomainError], tuple[Problem, tuple[str, ...], str]] = {
+    errors.BookingNotFound: (_MISSING, (), ""),
+    errors.IdempotencyKeyReused: (
+        _VALIDATION,
+        ("Idempotency-Key",),
+        "Ключ уже использован для другого запроса",
+    ),
+    errors.TariffUnavailable: (
+        _VALIDATION,
+        ("starts_at", "ends_at"),
+        "Тариф отсутствует или неоднозначен для выбранного интервала",
+    ),
     errors.InvalidPeriod: (
         _VALIDATION,
         ("starts_at", "ends_at"),

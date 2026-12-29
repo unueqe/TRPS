@@ -1,5 +1,8 @@
 from collections.abc import AsyncIterator, Iterator
+from datetime import time
+from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
 
 import asyncpg
 import pytest
@@ -12,14 +15,35 @@ from testcontainers.community.postgres import PostgresContainer
 from booking.adapters.in_memory_repository import InMemoryBookingRepository
 from booking.adapters.logging_notifier import LoggingNotifier
 from booking.adapters.system_clock import SystemClock, UuidIdGenerator
-from booking.api.dependencies import get_booking_service
+from booking.api.dependencies import current_musician, get_booking_service
 from booking.app import create_app
 from booking.config import Settings
+from booking.domain.models import Booking, BookingId, MusicianId, RoomId
+from booking.domain.pricing import Tariff
+from booking.ports.booking_details import RoomDetails
 from booking.services.booking_service import BookingService
 from booking.services.policies import policy_for
+from booking.services.reservations import Reservations
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TEST_DATABASE_URL = "postgresql://test:test@localhost:5432/test"
+
+
+class _Details:
+    def __init__(self) -> None:
+        self.keys: dict[tuple[MusicianId, UUID], tuple[str, BookingId]] = {}
+
+    async def room(self, room: RoomId, *, active: bool) -> RoomDetails:
+        return RoomDetails("Studio", None)
+
+    async def tariffs(self, room: RoomId, weekday: int) -> list[Tariff]:
+        return [Tariff(time(8), time(18), Decimal(500)), Tariff(time(18), time(22), Decimal(800))]
+
+    async def lock_key(self, musician: MusicianId, key: UUID) -> tuple[str, BookingId] | None:
+        return self.keys.get((musician, key))
+
+    async def remember(self, booking: Booking, key: UUID, fingerprint: str) -> None:
+        self.keys[booking.musician_id, key] = (fingerprint, booking.id)
 
 
 class _PoolStub:
@@ -53,14 +77,19 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
 
     monkeypatch.setattr("booking.app.create_pool", _create_pool)
     app = create_app(settings=settings)
+    repository = InMemoryBookingRepository()
     service = BookingService(
-        repository=InMemoryBookingRepository(),
+        repository=repository,
         clock=SystemClock(),
         ids=UuidIdGenerator(),
         notifier=LoggingNotifier(),
         policy_for=policy_for,
     )
-    app.dependency_overrides[get_booking_service] = lambda: service
+    reservations = Reservations(service, repository, _Details())
+    app.dependency_overrides[get_booking_service] = lambda: reservations
+    app.dependency_overrides[current_musician] = lambda: MusicianId(
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+    )
     with TestClient(app) as test_client:
         yield test_client
 

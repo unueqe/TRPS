@@ -5,6 +5,18 @@ class DomainError(Exception):
     """Base class for rule violations."""
 
 
+class IdempotencyKeyReused(DomainError):
+    """A previous request used the same key with different parameters."""
+
+
+class TariffUnavailable(DomainError):
+    """The interval cannot be priced unambiguously."""
+
+
+class BookingNotFound(DomainError):
+    """The booking is absent or not visible to this musician."""
+
+
 class InvalidPeriod(DomainError):
     """The requested interval is not valid on its own."""
 

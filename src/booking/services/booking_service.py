@@ -8,7 +8,7 @@ import structlog
 
 from booking.domain import rules
 from booking.domain.errors import RoomAlreadyBooked
-from booking.domain.models import Booking, BookingRequest
+from booking.domain.models import Booking, BookingRequest, PaymentInfo
 from booking.domain.rules import WorkingHours
 from booking.ports.clock import Clock, IdGenerator
 from booking.ports.notifier import Notifier
@@ -43,7 +43,9 @@ class BookingService:
         self._notifier = notifier
         self._policy_for = policy_for
 
-    async def create(self, request: BookingRequest) -> Booking:
+    async def create(
+        self, request: BookingRequest, *, payment: PaymentInfo | None = None
+    ) -> Booking:
         policy = self._policy_for(request.room_id)
         now = self._clock.now()
 
@@ -61,6 +63,7 @@ class BookingService:
             room_id=request.room_id,
             musician_id=request.musician_id,
             period=request.period,
+            payment=payment,
         )
         await self._repository.add(booking)
         self._notifier.booking_created(booking.musician_id, booking.id)

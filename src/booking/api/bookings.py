@@ -1,53 +1,77 @@
-"""HTTP layer: translates requests into the scenario and errors into status codes."""
+"""Versioned musician booking endpoints."""
 
-from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Header, Response
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from booking.api.dependencies import get_booking_service
-from booking.domain.models import BookingRequest, MusicianId, RoomId, TimeRange
-from booking.services.booking_service import BookingService
+from booking.api.dependencies import current_musician, get_booking_service
+from booking.domain.models import (
+    BookingId,
+    BookingRequest,
+    BookingStatus,
+    MusicianId,
+    RoomId,
+    TimeRange,
+)
+from booking.services.reservations import VENUE_TIME, Reservation, Reservations
 
-router = APIRouter(tags=["bookings"])
+router = APIRouter(prefix="/v1/bookings", tags=["Bookings"])
+Musician = Annotated[MusicianId, Depends(current_musician)]
+Service = Annotated[Reservations, Depends(get_booking_service, scope="function")]
 
 
 class CreateBookingRequest(BaseModel):
-    room_id: str = Field(min_length=1, max_length=64)
-    musician_id: str = Field(min_length=1, max_length=64)
-    starts_at: datetime
-    ends_at: datetime
+    model_config = ConfigDict(extra="forbid")
+    room_id: UUID
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
 
 
-class BookingResponse(BaseModel):
-    id: str
-    room_id: str
-    musician_id: str
-    starts_at: datetime
-    ends_at: datetime
+class BookingResponse(CreateBookingRequest):
+    id: UUID
+    musician_id: UUID
+    status: BookingStatus
+    amount: str | None
+    room_name: str
+    contact_info: str | None
+
+    @classmethod
+    def from_result(cls, result: Reservation) -> Self:
+        b = result.booking
+        return cls(
+            id=UUID(b.id),
+            room_id=UUID(b.room_id),
+            musician_id=UUID(b.musician_id),
+            starts_at=b.period.starts_at.astimezone(VENUE_TIME),
+            ends_at=b.period.ends_at.astimezone(VENUE_TIME),
+            status=b.status,
+            amount=format(b.payment.amount, ".2f") if b.payment else None,
+            room_name=result.room.name,
+            contact_info=result.room.contact,
+        )
 
 
-@router.post("/bookings", status_code=201, response_model=BookingResponse)
+@router.post("", status_code=201, operation_id="createBooking")
 async def create_booking(
-    payload: CreateBookingRequest, service: Annotated[BookingService, Depends(get_booking_service)]
+    payload: CreateBookingRequest,
+    response: Response,
+    musician: Musician,
+    service: Service,
+    idempotency_key: Annotated[UUID | None, Header()] = None,
 ) -> BookingResponse:
     request = BookingRequest(
-        room_id=RoomId(payload.room_id),
-        musician_id=MusicianId(payload.musician_id),
-        period=TimeRange(payload.starts_at, payload.ends_at),
+        RoomId(str(payload.room_id)), musician, TimeRange(payload.starts_at, payload.ends_at)
     )
-    booking = await service.create(request)
-    return BookingResponse(
-        id=booking.id,
-        room_id=booking.room_id,
-        musician_id=booking.musician_id,
-        starts_at=booking.period.starts_at,
-        ends_at=booking.period.ends_at,
-    )
+    result = await service.create(request, idempotency_key)
+    if result.repeated:
+        response.status_code = 200
+    else:
+        response.headers["Location"] = f"/v1/bookings/{result.booking.id}"
+    return BookingResponse.from_result(result)
 
 
-@router.get("/bookings/{booking_id}", response_model=BookingResponse)
-async def get_booking(booking_id: str) -> BookingResponse:
-    """Retrieve a booking by ID. Not implemented yet."""
-    raise HTTPException(status_code=501, detail="Not implemented yet")
+@router.get("/{id}", operation_id="getBooking")
+async def get_booking(id: UUID, musician: Musician, service: Service) -> BookingResponse:
+    return BookingResponse.from_result(await service.get(musician, BookingId(str(id))))

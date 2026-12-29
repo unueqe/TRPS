@@ -6,10 +6,9 @@ from httpx2 import Response
 from booking.domain.errors import MusicianNotFound, RoomNotFound
 
 PAYLOAD = {
-    "room_id": "standard-1",
-    "musician_id": "m-1",
-    "starts_at": "2030-10-14T09:00:00Z",
-    "ends_at": "2030-10-14T12:00:00Z",
+    "room_id": "11111111-1111-1111-1111-111111111111",
+    "starts_at": "2030-10-14T09:00:00+06:00",
+    "ends_at": "2030-10-14T12:00:00+06:00",
 }
 
 
@@ -24,21 +23,21 @@ def assert_problem(response: Response, status: int, code: str) -> None:
 
 
 def test_conflict(client: TestClient) -> None:
-    assert client.post("/bookings", json=PAYLOAD).status_code == 201
-    response = client.post("/bookings", json=PAYLOAD, headers={"X-Request-Id": "demo-1"})
+    assert client.post("/v1/bookings", json=PAYLOAD).status_code == 201
+    response = client.post("/v1/bookings", json=PAYLOAD, headers={"X-Request-Id": "demo-1"})
     assert_problem(response, 409, "room-already-booked")
     assert response.json()["request_id"] == "demo-1"
 
 
 def test_validation_fields(client: TestClient) -> None:
-    response = client.post("/bookings", json={"starts_at": "private-input"})
+    response = client.post("/v1/bookings", json={"starts_at": "private-input"})
     assert_problem(response, 422, "validation")
     assert "private-input" not in response.text
     assert {e["field"] for e in response.json()["errors"]} >= {"starts_at", "ends_at"}
 
 
 def test_period_error(client: TestClient) -> None:
-    response = client.post("/bookings", json={**PAYLOAD, "ends_at": PAYLOAD["starts_at"]})
+    response = client.post("/v1/bookings", json={**PAYLOAD, "ends_at": PAYLOAD["starts_at"]})
     assert_problem(response, 422, "validation")
     assert "ends_at" in {e["field"] for e in response.json()["errors"]}
 

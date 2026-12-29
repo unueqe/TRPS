@@ -1,16 +1,23 @@
 """Repository against a real PostgreSQL. SQL cannot be verified on a stub."""
 
+import asyncio
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
 
 import asyncpg
 import pytest
 
+from booking.adapters.db import UnitOfWork
 from booking.adapters.postgres_booking_repository import PostgresBookingRepository
+from booking.api.dependencies import get_booking_service
 from booking.domain.errors import MusicianNotFound, RoomAlreadyBooked, RoomNotFound
 from booking.domain.models import (
     Booking,
     BookingId,
+    BookingRequest,
     BookingStatus,
     Cancellation,
     MusicianId,
@@ -18,12 +25,54 @@ from booking.domain.models import (
     RoomId,
     TimeRange,
 )
+from booking.services.reservations import Reservation
 
 ROOM_1 = RoomId("11111111-1111-1111-1111-111111111111")
 ROOM_2 = RoomId("11111111-1111-1111-1111-111111111112")
 MUSICIAN = MusicianId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1")
 OWNER = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1"
 DAY = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+async def test_concurrent_retry_and_expiration(pool: asyncpg.Pool) -> None:
+    for seed in sorted((Path(__file__).resolve().parents[1] / "seeds").glob("*.sql")):
+        await pool.execute(seed.read_text(encoding="utf-8"))
+    key = uuid4()
+    start = datetime(2035, 1, 1, 6, tzinfo=UTC)
+
+    async def create(at: datetime) -> Reservation:
+        request = BookingRequest(ROOM_1, MUSICIAN, TimeRange(at, at + timedelta(hours=1)))
+        async with asynccontextmanager(get_booking_service)(UnitOfWork(pool)) as service:
+            return await service.create(request, key)
+
+    try:
+        a, b = await asyncio.gather(create(start), create(start))
+        assert a.repeated != b.repeated
+        assert a.booking.id == b.booking.id
+        assert a.booking.payment == PaymentInfo(Decimal("1000.00"))
+        assert (
+            await pool.fetchval(
+                "SELECT count(*) FROM booking_events WHERE booking_id=$1", a.booking.id
+            )
+            == 1
+        )
+        assert (
+            await pool.fetchval(
+                "SELECT count(*) FROM bookings WHERE room_id=$1 AND starts_at=$2", ROOM_1, start
+            )
+            == 1
+        )
+        await pool.execute("UPDATE idempotency_keys SET expires_at=now() WHERE key=$1", key)
+        later = await create(start + timedelta(hours=1))
+        assert not later.repeated
+        assert later.booking.id != a.booking.id
+    finally:
+        await pool.execute(
+            "DELETE FROM bookings WHERE room_id=$1 AND starts_at IN ($2,$3)",
+            ROOM_1,
+            start,
+            start + timedelta(hours=1),
+        )
 
 
 def _booking(
