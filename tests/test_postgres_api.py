@@ -1,3 +1,5 @@
+import hmac
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID
@@ -5,6 +7,7 @@ from uuid import UUID
 import asyncpg
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 
 from booking.api.dependencies import current_actor, get_unit_of_work
 from booking.app import create_app
@@ -119,3 +122,50 @@ async def test_moderation(
     )
     assert str(row["moderated_by"]) == MOD
     assert row["moderation_reason"] == body.get("reason")
+
+
+async def test_payment_round_trip(
+    api: AsyncClient, actors: list[Actor], settings: Settings, seeded: asyncpg.Connection
+) -> None:
+    actors.append(Actor(UUID(ALICE), "musician"))
+    response = await api.post(
+        "bookings",
+        json={
+            "room_id": ROOM,
+            "starts_at": "2035-02-01T10:00:00+06:00",
+            "ends_at": "2035-02-01T11:00:00+06:00",
+        },
+    )
+    path = "bookings/" + response.json()["id"]
+    url = path + "/payment"
+    payment = (await api.post(url)).json()
+    assert payment["amount"] == "1000.00"
+    assert (await api.post(url)).json() == payment
+    assert (await api.get(path)).json()["status"] == "created"
+
+    async def submit(body: bytes) -> int:
+        signature = hmac.digest(b"test", body, "sha256").hex()
+        return (
+            await api.post(
+                "webhooks/payment", content=body, headers={"X-Payment-Signature": signature}
+            )
+        ).status_code
+
+    raw = json.dumps(payment).encode()
+    assert await submit(raw) == 400
+    settings.payment_webhook_secret = SecretStr("test")
+    assert (await api.post("webhooks/payment", content=raw)).status_code == 400
+    assert await submit(b"bad") == 400
+    for changes in [{"amount": "0.01"}, {"transaction_id": "other"}]:
+        assert await submit(json.dumps({**payment, **changes}).encode()) == 400
+    assert await submit(raw) == 200
+    assert (await api.get(path)).json()["status"] == "paid"
+    assert await submit(raw) == 409
+    assert (await api.post(url)).status_code == 409
+    assert (
+        await seeded.fetchval(
+            "SELECT count(*) FROM booking_events WHERE event_type='BookingPaid' AND booking_id=$1",
+            payment["booking_id"],
+        )
+        == 1
+    )

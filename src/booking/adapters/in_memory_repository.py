@@ -22,6 +22,10 @@ class InMemoryBookingRepository:
         venue = self.venues.get(room)
         return venue is not None and await self.owns_venue(actor, venue)
 
+    async def save_payment(self, booking: Booking) -> None:
+        index = next(i for i, b in enumerate(self._bookings) if b.id == booking.id)
+        self._bookings[index] = booking
+
     async def save_cancellation(self, booking: Booking) -> None:
         index = next(i for i, b in enumerate(self._bookings) if b.id == booking.id)
         self._bookings[index] = booking

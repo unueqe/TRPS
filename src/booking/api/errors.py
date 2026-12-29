@@ -27,6 +27,7 @@ _INTERNAL = Problem(500, "internal", "Внутренняя ошибка серв
 _FORBIDDEN = Problem(403, "forbidden", "Операция недоступна для этой роли")
 
 _DOMAIN: dict[type[errors.DomainError], tuple[Problem, tuple[str, ...], str]] = {
+    errors.InvalidWebhook: (Problem(400, "bad-webhook", "Некорректное уведомление"), (), ""),
     errors.DuplicateResource: (
         Problem(409, "duplicate", "Такая запись уже существует"),
         (),

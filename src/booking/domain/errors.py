@@ -25,6 +25,10 @@ class InvalidTariffs(DomainError):
     """An interval is reversed or covered by multiple rates."""
 
 
+class InvalidWebhook(DomainError):
+    """Unverified payment notification."""
+
+
 class StateConflict(DomainError):
     """The operation cannot be applied to the current resource state."""
 

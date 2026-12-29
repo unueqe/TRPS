@@ -104,6 +104,21 @@ class PostgresBookingRepository:
             )
         )
 
+    async def save_payment(self, booking: Booking) -> None:
+        payment = booking.payment
+        assert payment is not None
+        await self._connection.execute(
+            """
+            UPDATE bookings SET transaction_id=$2,paid_at=$3,status=$4 WHERE id=$1
+        """,
+            booking.id,
+            payment.transaction_id,
+            payment.paid_at,
+            booking.status.value,
+        )
+        if booking.status == BookingStatus.PAID:
+            await self._insert_event(booking, "BookingPaid")
+
     async def save_cancellation(self, booking: Booking) -> None:
         assert booking.cancellation is not None
         await self._connection.execute(

@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, PostgresDsn
+from pydantic import Field, PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogLevel = Literal["debug", "info", "warning", "error"]
@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     app_version: str = "0.0.0-dev"
 
     database_url: PostgresDsn
+    payment_webhook_secret: SecretStr | None = None
 
 
 @lru_cache
