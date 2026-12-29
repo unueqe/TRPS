@@ -1,19 +1,13 @@
 """Keyset pagination scoped to the authenticated actor and selection."""
 
 from base64 import b64decode, urlsafe_b64encode
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from booking.domain.errors import AccessDenied, BookingNotFound, InvalidCursor, InvalidSelection
+from booking.domain.models import Actor
 from booking.ports.repository import BookingRepository, Position
 from booking.services.reservations import Reservation
-
-
-@dataclass(frozen=True)
-class Actor:
-    id: UUID
-    role: str
 
 
 def _decode(cursor: str, scope: str) -> Position:

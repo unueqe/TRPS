@@ -17,6 +17,10 @@ class BookingNotFound(DomainError):
     """The booking is absent or not visible to this musician."""
 
 
+class StateConflict(DomainError):
+    """The operation cannot be applied to the current resource state."""
+
+
 class AccessDenied(DomainError):
     """The role does not allow this operation."""
 

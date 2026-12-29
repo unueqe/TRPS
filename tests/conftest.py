@@ -18,10 +18,9 @@ from booking.adapters.system_clock import SystemClock, UuidIdGenerator
 from booking.api.dependencies import current_actor, get_booking_service
 from booking.app import create_app
 from booking.config import Settings
-from booking.domain.models import Booking, BookingId, MusicianId, RoomId
+from booking.domain.models import Actor, Booking, BookingId, MusicianId, RoomId
 from booking.domain.pricing import Tariff
 from booking.ports.booking_details import RoomDetails
-from booking.services.booking_pages import Actor
 from booking.services.booking_service import BookingService
 from booking.services.policies import policy_for
 from booking.services.reservations import Reservations

@@ -27,6 +27,11 @@ _INTERNAL = Problem(500, "internal", "Внутренняя ошибка серв
 _FORBIDDEN = Problem(403, "forbidden", "Операция недоступна для этой роли")
 
 _DOMAIN: dict[type[errors.DomainError], tuple[Problem, tuple[str, ...], str]] = {
+    errors.StateConflict: (
+        Problem(409, "state-conflict", "Операция недоступна в текущем состоянии"),
+        (),
+        "",
+    ),
     errors.AccessDenied: (_FORBIDDEN, (), ""),
     errors.InvalidCursor: (_VALIDATION, ("cursor",), "Некорректный курсор страницы"),
     errors.InvalidSelection: (

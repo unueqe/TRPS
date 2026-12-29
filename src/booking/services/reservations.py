@@ -1,12 +1,31 @@
 """Price, create and retrieve bookings in the caller's transaction."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from booking.domain.errors import BookingNotFound, IdempotencyKeyReused, InvalidPeriod
-from booking.domain.models import Booking, BookingId, BookingRequest, MusicianId, TimeRange
+import structlog
+
+from booking.domain.errors import (
+    AccessDenied,
+    BookingNotFound,
+    CancellationReasonRequired,
+    IdempotencyKeyReused,
+    InvalidPeriod,
+    StateConflict,
+)
+from booking.domain.models import (
+    Actor,
+    Booking,
+    BookingId,
+    BookingRequest,
+    BookingStatus,
+    Cancellation,
+    MusicianId,
+    TimeRange,
+)
 from booking.domain.pricing import price
 from booking.ports.booking_details import BookingDetails, RoomDetails
 from booking.ports.repository import BookingRepository
@@ -37,6 +56,41 @@ class Reservations:
         return Reservation(
             booking, await self.details.room(booking.room_id, active=False), repeated
         )
+
+    async def cancel(
+        self, actor: Actor, booking_id: BookingId, reason: str | None, now: datetime
+    ) -> Reservation:
+        if actor.role not in ("musician", "owner"):
+            raise AccessDenied
+        original = await self.repository.lock(booking_id)
+        if original is None:
+            raise BookingNotFound
+        owner = actor.role == "owner"
+        if owner:
+            if not await self.repository.owns_room(actor.id, original.room_id):
+                raise BookingNotFound
+            if not reason or not reason.strip():
+                raise CancellationReasonRequired
+        elif original.musician_id != str(actor.id):
+            raise BookingNotFound
+        if original.status not in (BookingStatus.CREATED, BookingStatus.PAID):
+            raise StateConflict
+        if not owner and original.period.starts_at - now < timedelta(hours=24):
+            raise StateConflict
+        booking = replace(
+            original,
+            status=BookingStatus.WITHDRAWN if owner else BookingStatus.CANCELLED,
+            cancellation=Cancellation(reason, str(actor.id), now),
+        )
+        await self.repository.save_cancellation(booking)
+        if owner:
+            structlog.get_logger().info(
+                "booking_withdrawn_notification",
+                musician_id=booking.musician_id,
+                booking_id=booking.id,
+                reason=reason,
+            )
+        return Reservation(booking, await self.details.room(booking.room_id, active=False))
 
     async def create(self, request: BookingRequest, key: UUID | None) -> Reservation:
         musician, room = request.musician_id, request.room_id

@@ -9,13 +9,28 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from booking.api.dependencies import current_actor
-from booking.services.booking_pages import Actor
+from booking.domain.models import Actor
 
 PAYLOAD = {
     "room_id": "11111111-1111-1111-1111-111111111111",
     "starts_at": "2030-10-14T09:00:00+06:00",
     "ends_at": "2030-10-14T12:00:00+06:00",
 }
+
+
+def test_cancel_and_rebook(client: TestClient) -> None:
+    path = "/v1/bookings"
+    url = client.post(path, json=PAYLOAD).headers["Location"] + "/cancellation"
+    assert client.post(url).json()["status"] == "cancelled"
+    assert client.post(url).status_code == 409
+    url = client.post(path, json=PAYLOAD).headers["Location"] + "/cancellation"
+    app = client.app
+    assert isinstance(app, FastAPI)
+    app.dependency_overrides[current_actor] = lambda: Actor(
+        UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1"), "owner"
+    )
+    assert client.post(url).status_code == 422
+    assert client.post(url, json={"reason": "repair"}).json()["status"] == "withdrawn"
 
 
 def test_booking_is_created(client: TestClient) -> None:

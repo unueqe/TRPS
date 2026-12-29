@@ -14,8 +14,15 @@ import pytest
 from booking.adapters.db import UnitOfWork
 from booking.adapters.postgres_booking_repository import PostgresBookingRepository
 from booking.api.dependencies import get_booking_service
-from booking.domain.errors import MusicianNotFound, RoomAlreadyBooked, RoomNotFound
+from booking.domain.errors import (
+    BookingNotFound,
+    MusicianNotFound,
+    RoomAlreadyBooked,
+    RoomNotFound,
+    StateConflict,
+)
 from booking.domain.models import (
+    Actor,
     Booking,
     BookingId,
     BookingRequest,
@@ -26,7 +33,7 @@ from booking.domain.models import (
     RoomId,
     TimeRange,
 )
-from booking.services.reservations import Reservation
+from booking.services.reservations import Reservation, Reservations
 
 ROOM_1 = RoomId("11111111-1111-1111-1111-111111111111")
 ROOM_2 = RoomId("11111111-1111-1111-1111-111111111112")
@@ -127,6 +134,36 @@ def _booking(
         payment=payment,
         cancellation=cancellation,
     )
+
+
+async def test_cancellation_boundary(seeded: asyncpg.Connection) -> None:
+    from booking.adapters.logging_notifier import LoggingNotifier
+    from booking.adapters.postgres_booking_details import PostgresBookingDetails
+    from booking.adapters.system_clock import SystemClock, UuidIdGenerator
+    from booking.services.booking_service import BookingService
+    from booking.services.policies import policy_for
+
+    repo = PostgresBookingRepository(seeded)
+    service = Reservations(
+        BookingService(repo, SystemClock(), UuidIdGenerator(), LoggingNotifier(), policy_for),
+        repo,
+        PostgresBookingDetails(seeded),
+    )
+    booking = _booking(1)
+    await repo.add(booking)
+    now = booking.period.starts_at - timedelta(hours=24)
+    actor = Actor(UUID(MUSICIAN), "musician")
+    with pytest.raises(StateConflict):
+        await service.cancel(actor, booking.id, None, now + timedelta(seconds=1))
+    with pytest.raises(BookingNotFound):
+        await service.cancel(Actor(uuid4(), "owner"), booking.id, "closed", now)
+    await service.cancel(actor, booking.id, None, now)
+    with pytest.raises(StateConflict):
+        await service.cancel(actor, booking.id, None, now)
+    await repo.add(_booking(2))
+    await service.cancel(Actor(UUID(OWNER), "owner"), _booking(2).id, "closed", now)
+    saved = await repo.find_by_id(_booking(2).id)
+    assert saved and saved.cancellation and saved.cancellation.reason == "closed"
 
 
 async def test_booking_is_stored_and_read_back(seeded: asyncpg.Connection) -> None:

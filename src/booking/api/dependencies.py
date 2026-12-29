@@ -15,8 +15,7 @@ from booking.adapters.postgres_booking_details import PostgresBookingDetails
 from booking.adapters.postgres_booking_repository import PostgresBookingRepository
 from booking.adapters.system_clock import SystemClock, UuidIdGenerator
 from booking.domain.errors import AccessDenied
-from booking.domain.models import MusicianId
-from booking.services.booking_pages import Actor
+from booking.domain.models import Actor, MusicianId
 from booking.services.booking_service import BookingService
 from booking.services.policies import policy_for
 from booking.services.reservations import Reservations

@@ -5,12 +5,19 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import NewType
+from uuid import UUID
 
 from booking.domain.errors import CancellationReasonRequired, InvalidAmount, InvalidPeriod
 
 BookingId = NewType("BookingId", str)
 RoomId = NewType("RoomId", str)
 MusicianId = NewType("MusicianId", str)
+
+
+@dataclass(frozen=True)
+class Actor:
+    id: UUID
+    role: str
 
 
 class BookingStatus(StrEnum):

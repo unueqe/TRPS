@@ -1,13 +1,15 @@
 """Versioned musician booking endpoints."""
 
+from datetime import UTC, datetime
 from typing import Annotated, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from booking.api.dependencies import current_actor, current_musician, get_booking_service
 from booking.domain.models import (
+    Actor,
     BookingId,
     BookingRequest,
     BookingStatus,
@@ -15,7 +17,7 @@ from booking.domain.models import (
     RoomId,
     TimeRange,
 )
-from booking.services.booking_pages import Actor, list_bookings
+from booking.services.booking_pages import list_bookings
 from booking.services.reservations import VENUE_TIME, Reservation, Reservations
 
 router = APIRouter(prefix="/v1/bookings", tags=["Bookings"])
@@ -70,6 +72,24 @@ async def create_booking(
         response.status_code = 200
     else:
         response.headers["Location"] = f"/v1/bookings/{result.booking.id}"
+    return BookingResponse.from_result(result)
+
+
+class CancellationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str | None = Field(default=None, min_length=1, max_length=500, pattern=r"\S")
+
+
+@router.post("/{id}/cancellation", operation_id="cancelBooking")
+async def cancel_booking(
+    id: UUID,
+    actor: Annotated[Actor, Depends(current_actor)],
+    service: Service,
+    payload: CancellationInput | None = None,
+) -> BookingResponse:
+    result = await service.cancel(
+        actor, BookingId(str(id)), payload.reason if payload else None, datetime.now(UTC)
+    )
     return BookingResponse.from_result(result)
 
 

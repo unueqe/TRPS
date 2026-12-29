@@ -15,6 +15,17 @@ class InMemoryBookingRepository:
         self.owners: dict[UUID, UUID] = {}
         self.venues: dict[RoomId, UUID] = {}
 
+    async def lock(self, booking_id: BookingId) -> Booking | None:
+        return await self.find_by_id(booking_id)
+
+    async def owns_room(self, actor: UUID, room: RoomId) -> bool:
+        venue = self.venues.get(room)
+        return venue is not None and await self.owns_venue(actor, venue)
+
+    async def save_cancellation(self, booking: Booking) -> None:
+        index = next(i for i, b in enumerate(self._bookings) if b.id == booking.id)
+        self._bookings[index] = booking
+
     async def owns_venue(self, actor: UUID, venue: UUID) -> bool:
         return self.owners.get(venue) == actor
 
@@ -44,7 +55,9 @@ class InMemoryBookingRepository:
         return [
             existing
             for existing in self._bookings
-            if existing.room_id == room_id and existing.period.overlaps(period)
+            if existing.room_id == room_id
+            and existing.status in ("created", "paid")
+            and existing.period.overlaps(period)
         ]
 
     async def find_by_id(self, booking_id: BookingId) -> Booking | None:

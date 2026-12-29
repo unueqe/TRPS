@@ -88,6 +88,34 @@ class PostgresBookingRepository:
     def __init__(self, connection: asyncpg.Connection) -> None:
         self._connection = connection
 
+    async def lock(self, booking_id: BookingId) -> Booking | None:
+        await self._connection.execute("SELECT id FROM bookings WHERE id=$1 FOR UPDATE", booking_id)
+        return await self.find_by_id(booking_id)
+
+    async def owns_room(self, actor: UUID, room: RoomId) -> bool:
+        return bool(
+            await self._connection.fetchval(
+                """
+            SELECT 1 FROM rooms r JOIN venues v ON v.id=r.venue_id
+             WHERE r.id=$1 AND v.owner_id=$2
+        """,
+                room,
+                actor,
+            )
+        )
+
+    async def save_cancellation(self, booking: Booking) -> None:
+        assert booking.cancellation is not None
+        await self._connection.execute(
+            """
+            UPDATE bookings SET status=$2, cancelled_at=$3 WHERE id=$1
+        """,
+            booking.id,
+            booking.status.value,
+            booking.cancellation.cancelled_at,
+        )
+        await self._insert_event(booking, _EVENT_TYPE_BY_STATUS[booking.status])
+
     async def owns_venue(self, actor: UUID, venue: UUID) -> bool:
         return bool(
             await self._connection.fetchval(
