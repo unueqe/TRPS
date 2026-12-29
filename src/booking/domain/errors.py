@@ -17,6 +17,14 @@ class BookingNotFound(DomainError):
     """The booking is absent or not visible to this musician."""
 
 
+class DuplicateResource(DomainError):
+    """A unique address or room name was reused."""
+
+
+class InvalidTariffs(DomainError):
+    """An interval is reversed or covered by multiple rates."""
+
+
 class StateConflict(DomainError):
     """The operation cannot be applied to the current resource state."""
 

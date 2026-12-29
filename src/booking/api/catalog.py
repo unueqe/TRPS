@@ -1,13 +1,16 @@
-from datetime import date
-from typing import Annotated
+from datetime import date, time
+from decimal import Decimal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 
-from booking.api.dependencies import get_catalog
-from booking.ports.catalog import Catalog
-from booking.services.catalog import Slot, slots
+from booking.api.dependencies import current_actor, get_catalog
+from booking.domain.models import Actor
+from booking.domain.pricing import Tariff
+from booking.ports.catalog import Catalog, Rate
+from booking.services.catalog import Slot, require_owner, slots, validate_rates
 
 router = APIRouter(prefix="/v1")
 Store = Annotated[Catalog, Depends(get_catalog, scope="function")]
@@ -64,3 +67,77 @@ async def list_slots(
     id: UUID, day: Annotated[date, Query(alias="date")], store: Store
 ) -> list[Slot]:
     return await slots(store, id, day)
+
+
+Principal = Annotated[Actor, Depends(current_actor)]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class VenueInput(Input):
+    name: str = Field(min_length=1, max_length=255)
+    address: str = Field(min_length=1, max_length=500)
+
+
+class RoomInput(Input):
+    name: str = Field(min_length=1, max_length=255)
+    equipment: str = Field(default="", max_length=2000)
+
+
+ClockText = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+class RateInput(Input):
+    weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None
+    starts_at: ClockText
+    ends_at: ClockText
+    amount: str = Field(pattern=r"^(0|[1-9][0-9]{0,7})\.[0-9]{2}$")
+
+
+@router.post("/venues", status_code=201, operation_id="createVenue")
+async def create_venue(
+    data: VenueInput, response: Response, actor: Principal, store: Store
+) -> Venue:
+    await require_owner(store, actor)
+    venue = Venue.model_validate(await store.save_venue(actor.id, None, data.name, data.address))
+    response.headers["Location"] = f"/v1/venues/{venue.id}"
+    return venue
+
+
+@router.put("/venues/{id}", operation_id="updateVenue")
+async def update_venue(id: UUID, data: VenueInput, actor: Principal, store: Store) -> Venue:
+    await require_owner(store, actor, id)
+    return Venue.model_validate(await store.save_venue(actor.id, id, data.name, data.address))
+
+
+@router.post("/venues/{id}/rooms", status_code=201, operation_id="createRoom")
+async def create_room(
+    id: UUID, data: RoomInput, response: Response, actor: Principal, store: Store
+) -> Room:
+    await require_owner(store, actor, id)
+    room = Room.model_validate(await store.add_room(id, data.name, data.equipment))
+    response.headers["Location"] = f"/v1/rooms/{room.id}"
+    return room
+
+
+@router.put("/rooms/{id}/tariffs", operation_id="replaceTariffs")
+async def replace_tariffs(
+    id: UUID, data: list[RateInput], actor: Principal, store: Store
+) -> list[RateInput]:
+    await require_owner(store, actor, id, room=True)
+    if not data or any(rate.amount == "0.00" for rate in data):
+        raise HTTPException(422)
+    rates: list[Rate] = [
+        (
+            r.weekday,
+            Tariff(
+                time.fromisoformat(r.starts_at), time.fromisoformat(r.ends_at), Decimal(r.amount)
+            ),
+        )
+        for r in data
+    ]
+    validate_rates(rates)
+    await store.replace_rates(id, rates)
+    return data

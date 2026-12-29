@@ -71,3 +71,26 @@ async def test_slot_occupancy(api: AsyncClient, actors: list[Actor]) -> None:
     assert [s["available"] for s in (await api.get(url)).json()] == [True, False, True]
     await api.post("bookings/" + response.json()["id"] + "/cancellation")
     assert [s["available"] for s in (await api.get(url)).json()] == [True]
+
+
+async def test_manage_catalog(api: AsyncClient, actors: list[Actor]) -> None:
+    actors.append(Actor(UUID(ALICE), "musician"))
+    point = {"name": "Studio", "address": "New street"}
+    assert (await api.post("venues", json=point)).status_code == 403
+    actors.append(Actor(UUID(OWNER), "owner"))
+    response = await api.post("venues", json=point)
+    assert response.status_code == 201
+    url = "venues/" + response.json()["id"]
+    assert response.headers["Location"] == "/v1/" + url
+    assert (await api.post("venues", json=point)).status_code == 409
+    assert (await api.put(url, json={**point, "name": "Renamed"})).json()["name"] == "Renamed"
+    room = await api.post(url + "/rooms", json={"name": "Stage"})
+    assert room.status_code == 201
+    assert (await api.post(url + "/rooms", json={"name": "Stage"})).status_code == 409
+    path = "rooms/" + room.json()["id"] + "/tariffs"
+    rate = {"weekday": None, "starts_at": "09:00", "ends_at": "15:00", "amount": "200.00"}
+    assert (await api.put(path, json=[rate])).json() == [rate]
+    for invalid in [[], [rate, {**rate, "weekday": "mon"}], [{**rate, "ends_at": "08:00"}]]:
+        assert (await api.put(path, json=invalid)).status_code == 422
+    actors.append(Actor(UUID(ALICE), "owner"))
+    assert (await api.put(path, json=[rate])).status_code == 403

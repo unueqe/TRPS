@@ -27,6 +27,12 @@ _INTERNAL = Problem(500, "internal", "Внутренняя ошибка серв
 _FORBIDDEN = Problem(403, "forbidden", "Операция недоступна для этой роли")
 
 _DOMAIN: dict[type[errors.DomainError], tuple[Problem, tuple[str, ...], str]] = {
+    errors.DuplicateResource: (
+        Problem(409, "duplicate", "Такая запись уже существует"),
+        (),
+        "",
+    ),
+    errors.InvalidTariffs: (_VALIDATION, ("body",), "Проверьте границы и пересечения тарифов"),
     errors.StateConflict: (
         Problem(409, "state-conflict", "Операция недоступна в текущем состоянии"),
         (),
