@@ -10,16 +10,16 @@
 
 | ID | Требование | Приоритет | Источник | Решение | Код | Проверка | Состояние |
 |---|---|---|---|---|---|---|---|
-| `FR-01` | Размещение точки владельцем | Must | Персона «Владелец» | — | — | — | Записано |
-| `FR-02` | Просмотр вариантов точек | Must | Персона «Музыкант» | [ADR-0005](adr/0005-no-cache-for-availability.md), [ADR-0006](adr/0006-data-access.md) | `migrations/versions/0001_initial_schema.py`, `migrations/versions/0002_indexes.py` | `docs/architecture/data-notes.md`: план запроса занятости зала | Спроектировано |
-| `FR-03` | Бронирование точки на дату | Must | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md), [ADR-0005](adr/0005-no-cache-for-availability.md), [ADR-0006](adr/0006-data-access.md) | `src/booking/services/booking_service.py`, `src/booking/adapters/postgres_booking_repository.py`, `src/booking/api/bookings.py`, `migrations/versions/0001_initial_schema.py` | `tests/test_booking_service.py`, `tests/test_bookings_api.py`, `tests/test_postgres_booking_repository.py` (включая `AC-03.3`) | Частично |
-| `FR-04` | Оплата бронирования | Must | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md), [ADR-0006](adr/0006-data-access.md) | `src/booking/domain/models.py` (`PaymentInfo`), `src/booking/adapters/postgres_booking_repository.py`, `migrations/versions/0001_initial_schema.py` | `tests/test_postgres_booking_repository.py`: чтение оплаченной брони; вебхук шлюза — ЛР 4Б | Спроектировано |
+| `FR-01` | Размещение точки владельцем | Must | Персона «Владелец» | — | `src/booking/api/catalog.py` | `tests/test_postgres_api.py` | Частично |
+| `FR-02` | Просмотр вариантов точек | Must | Персона «Музыкант» | [ADR-0005](adr/0005-no-cache-for-availability.md), [ADR-0006](adr/0006-data-access.md) | `src/booking/services/catalog.py`, `migrations/versions/0001_initial_schema.py`, `migrations/versions/0002_indexes.py` | `tests/test_postgres_api.py` | Реализовано |
+| `FR-03` | Бронирование точки на дату | Must | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md), [ADR-0005](adr/0005-no-cache-for-availability.md), [ADR-0006](adr/0006-data-access.md) | `src/booking/services/reservations.py`, `src/booking/services/booking_service.py`, `src/booking/adapters/postgres_booking_repository.py`, `src/booking/api/bookings.py`, `migrations/versions/0001_initial_schema.py` | `tests/test_postgres_api.py`, `tests/test_booking_service.py`, `tests/test_bookings_api.py`, `tests/test_postgres_booking_repository.py` (включая `AC-03.3`) | Частично |
+| `FR-04` | Оплата бронирования | Must | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md), [ADR-0004](adr/0004-authentication-strategy.md), [ADR-0006](adr/0006-data-access.md) | `src/booking/services/payments.py`, `src/booking/domain/models.py` (`PaymentInfo`), `src/booking/adapters/postgres_booking_repository.py`, `migrations/versions/0001_initial_schema.py` | `tests/test_postgres_api.py` | Частично |
 | `FR-05` | Получение напоминания | Should | Персона «Музыкант» | [ADR-0003](adr/0003-architecture-style.md) | — | — | Записано |
 | `FR-06` | Ведение истории (аудит) | Should | Сторона «Эксплуатация» | [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
 | `FR-07` | Подтверждение брони с деталями | Must | Путь пользователя (обратная проверка), моделирование событий (ЛР 2Б) | [ADR-0003](adr/0003-architecture-style.md) | — | — | Записано |
-| `FR-08` | Отмена брони музыкантом | Must | Путь пользователя (обратная проверка), моделирование событий (ЛР 2Б), критерий MVP | [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
-| `FR-09` | Модерация точки | Must | MVP (ручная проверка объявлений), моделирование событий (ЛР 2Б) | [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
-| `FR-13` | Снятие брони владельцем | Should | Путь пользователя (обратная проверка), моделирование событий (ЛР 2Б) | [ADR-0004](adr/0004-authentication-strategy.md) | — | — | Записано |
+| `FR-08` | Отмена брони музыкантом | Must | Путь пользователя (обратная проверка), моделирование событий (ЛР 2Б), критерий MVP | [ADR-0004](adr/0004-authentication-strategy.md) | `src/booking/services/reservations.py` | `tests/test_postgres_booking_repository.py` | Частично |
+| `FR-09` | Модерация точки | Must | MVP (ручная проверка объявлений), моделирование событий (ЛР 2Б) | [ADR-0004](adr/0004-authentication-strategy.md) | `src/booking/services/catalog.py` | `tests/test_postgres_api.py` | Частично |
+| `FR-13` | Снятие брони владельцем | Should | Путь пользователя (обратная проверка), моделирование событий (ЛР 2Б) | [ADR-0004](adr/0004-authentication-strategy.md) | `src/booking/services/reservations.py` | `tests/test_postgres_booking_repository.py` | Частично |
 
 ## Требования к качеству
 
@@ -41,18 +41,18 @@
 | `К-3`: `NFR-04` против простоты развёртывания | [ADR-0003](adr/0003-architecture-style.md): одна база PostgreSQL (`C-02`), одно приложение |
 | `C-01`: Python + FastAPI | [ADR-0002](adr/0002-backend-language.md) |
 
-## Критерии приёмки, не покрытые проверками (пока)
+## Критерии приёмки и проверки
 
-| Критерий | Требование | Когда появится проверка |
+| Критерий | Требование | Тест или план проверки |
 |---|---|---|
-| `AC-03.5–03.6` стоимость | `FR-03` | ЛР 4Б, переход между тарифами, фиксация цены и пробел в покрытии |
-| `AC-03.7` повтор создания | `FR-03` | ЛР 4Б, повтор с тем же и изменённым телом |
-| `AC-04.2` идемпотентность оплаты (повторный вебхук) | `FR-04` | ЛР 4Б / 6А: интеграционный тест с эмуляцией шлюза |
-| `AC-08.3`, `AC-08.5` срок отмены | `FR-08` | ЛР 4Б, ровно 24 часа и на секунду меньше |
-| `AC-08.4`, `AC-13.4` чужая бронь | `FR-08`, `FR-13`, `NFR-02` | ЛР 4Б, одинаковый ответ 404 для чужой и отсутствующей брони |
+| `AC-03.5–03.6` стоимость | `FR-03` | `test_fixed_price_and_foreign_cancellation` |
+| `AC-03.7` повтор создания | `FR-03` | `test_retry_and_rate_change` |
+| `AC-04.2` идемпотентность оплаты (повторный вебхук) | `FR-04` | `test_payment_round_trip` |
+| `AC-08.3`, `AC-08.5` срок отмены | `FR-08` | `test_cancellation_boundary` |
+| `AC-08.4`, `AC-13.4` чужая бронь | `FR-08`, `FR-13`, `NFR-02` | `test_fixed_price_and_foreign_cancellation` |
 | Вид маркера | `NFR-02` | ЛР 4Б, отказ 401 для JWT без `typ`, с другим типом и для обновляющего маркера вместо JWT |
 | `AC-07.1` подтверждение с деталями (зал, время, контакты) | `FR-07` | ЛР 4Б: интеграционный тест с эмуляцией уведомлений |
-| `AC-13.1` снятие брони с указанием причины | `FR-13` | ЛР 4Б: интеграционный тест с проверкой прав и причины |
+| `AC-13.1` снятие брони с указанием причины | `FR-13` | `test_cancel_and_rebook` |
 
 ## Обратная проверка: шаг пути пользователя без требования
 

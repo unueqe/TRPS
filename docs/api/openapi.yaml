@@ -263,7 +263,7 @@ paths:
       tags: ["Venues"]
       operationId: "updateVenue"
       summary: "Изменение точки"
-      description: "Только владелец этой точки. Адрес другой точки даёт 409."
+      description: "Только владелец этой точки. После изменения точка снова ожидает модерации. Адрес другой точки даёт 409."
       parameters:
         -
           name: "id"
@@ -793,7 +793,7 @@ components:
       type: "apiKey"
       in: "header"
       name: "X-Payment-Signature"
-      description: "Подпись тела общим секретом шлюза."
+      description: "HMAC-SHA256 от исходных байтов тела с общим секретом шлюза. Передайте 64 шестнадцатеричные цифры в нижнем регистре без префикса."
   parameters:
 
     Limit:

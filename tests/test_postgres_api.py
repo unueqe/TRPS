@@ -169,3 +169,33 @@ async def test_payment_round_trip(
         )
         == 1
     )
+
+
+async def test_fixed_price_and_foreign_cancellation(api: AsyncClient, actors: list[Actor]) -> None:
+    owner = Actor(UUID(OWNER), "owner")
+    musician = Actor(UUID(ALICE), "musician")
+    actors.append(owner)
+    path = f"rooms/{ROOM}/tariffs"
+    rate = {"weekday": None, "starts_at": "08:00", "ends_at": "18:00", "amount": "500.00"}
+    later = {**rate, "starts_at": "18:00", "ends_at": "22:00", "amount": "800.00"}
+    body = {
+        "room_id": ROOM,
+        "starts_at": "2035-02-01T17:00:00+06:00",
+        "ends_at": "2035-02-01T20:00:00+06:00",
+    }
+    assert (await api.put(path, json=[rate])).status_code == 200
+    actors.append(musician)
+    assert (await api.post("bookings", json=body)).status_code == 422
+    actors.append(owner)
+    assert (await api.put(path, json=[rate, later])).status_code == 200
+    actors.append(musician)
+    booking = (await api.post("bookings", json=body)).json()
+    assert booking["amount"] == "2100.00"
+    url = "bookings/" + booking["id"]
+    actors.append(owner)
+    assert (await api.put(path, json=[rate])).status_code == 200
+    for role in ["musician", "owner"]:
+        actors.append(Actor(UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2"), role))
+        assert (await api.post(url + "/cancellation", json={"reason": "closed"})).status_code == 404
+    actors.append(musician)
+    assert (await api.get(url)).json() == booking
