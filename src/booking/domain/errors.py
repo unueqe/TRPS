@@ -17,6 +17,18 @@ class BookingNotFound(DomainError):
     """The booking is absent or not visible to this musician."""
 
 
+class AccessDenied(DomainError):
+    """The role does not allow this operation."""
+
+
+class InvalidCursor(DomainError):
+    """The cursor is malformed or belongs to a different selection."""
+
+
+class InvalidSelection(DomainError):
+    """Exactly one booking filter must be supplied."""
+
+
 class InvalidPeriod(DomainError):
     """The requested interval is not valid on its own."""
 

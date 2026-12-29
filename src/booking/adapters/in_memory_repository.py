@@ -1,6 +1,10 @@
 """Storage in memory. Used for scenario tests without a database."""
 
+from uuid import UUID
+
 from booking.domain.models import Booking, BookingId, MusicianId, RoomId, TimeRange
+from booking.ports.booking_details import RoomDetails
+from booking.ports.repository import Position
 
 
 class InMemoryBookingRepository:
@@ -8,6 +12,30 @@ class InMemoryBookingRepository:
 
     def __init__(self) -> None:
         self._bookings: list[Booking] = []
+        self.owners: dict[UUID, UUID] = {}
+        self.venues: dict[RoomId, UUID] = {}
+
+    async def owns_venue(self, actor: UUID, venue: UUID) -> bool:
+        return self.owners.get(venue) == actor
+
+    async def page(
+        self, actor: UUID, venue: UUID | None, after: Position | None, limit: int
+    ) -> list[tuple[Booking, RoomDetails]]:
+        def position(b: Booking) -> Position:
+            return b.period.starts_at, UUID(b.id)
+
+        if venue is None:
+            visible = [b for b in self._bookings if b.musician_id == str(actor)]
+        elif await self.owns_venue(actor, venue):
+            visible = [b for b in self._bookings if self.venues.get(b.room_id) == venue]
+        else:
+            return []
+        ordered = sorted(visible, key=position)
+        return [
+            (b, RoomDetails("Studio", None))
+            for b in ordered
+            if after is None or position(b) > after
+        ][:limit]
 
     async def add(self, booking: Booking) -> None:
         self._bookings.append(booking)

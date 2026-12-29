@@ -2,10 +2,11 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
@@ -32,6 +33,30 @@ ROOM_2 = RoomId("11111111-1111-1111-1111-111111111112")
 MUSICIAN = MusicianId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1")
 OWNER = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1"
 DAY = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+async def test_page_scope_and_equal_start_times(seeded: asyncpg.Connection) -> None:
+    repository = PostgresBookingRepository(seeded)
+    venue = UUID("dddddddd-dddd-dddd-dddd-ddddddddddd1")
+    owner = UUID(OWNER)
+    alice = UUID(MUSICIAN)
+    first = _booking(1)
+    second = replace(
+        _booking(2, ROOM_2), musician_id=MusicianId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2")
+    )
+    await repository.add(second)
+    await repository.add(first)
+    assert await repository.owns_venue(owner, venue)
+    assert not await repository.owns_venue(alice, venue)
+    assert await repository.page(alice, venue, None, 1) == []
+    mine = await repository.page(alice, None, None, 20)
+    assert [b.id for b, _ in mine] == [first.id]
+    page = await repository.page(owner, venue, None, 1)
+    assert page[0][0].id == first.id
+    assert page[0][1].contact == "+7 900 000-00-00"
+    after = (first.period.starts_at, UUID(first.id))
+    rest = await repository.page(owner, venue, after, 1)
+    assert [b.id for b, _ in rest] == [second.id]
 
 
 async def test_concurrent_retry_and_expiration(pool: asyncpg.Pool) -> None:

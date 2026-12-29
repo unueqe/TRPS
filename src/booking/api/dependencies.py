@@ -14,15 +14,23 @@ from booking.adapters.logging_notifier import LoggingNotifier
 from booking.adapters.postgres_booking_details import PostgresBookingDetails
 from booking.adapters.postgres_booking_repository import PostgresBookingRepository
 from booking.adapters.system_clock import SystemClock, UuidIdGenerator
+from booking.domain.errors import AccessDenied
 from booking.domain.models import MusicianId
+from booking.services.booking_pages import Actor
 from booking.services.booking_service import BookingService
 from booking.services.policies import policy_for
 from booking.services.reservations import Reservations
 
 
-async def current_musician() -> MusicianId:
+async def current_actor() -> Actor:
     """Fail closed until the token verifier is wired in step 5."""
     raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+
+
+async def current_musician(actor: Annotated[Actor, Depends(current_actor)]) -> MusicianId:
+    if actor.role != "musician":
+        raise AccessDenied
+    return MusicianId(str(actor.id))
 
 
 async def get_unit_of_work(request: Request) -> UnitOfWork:

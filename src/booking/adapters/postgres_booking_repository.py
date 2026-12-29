@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from uuid import UUID
 
 import asyncpg
 
@@ -16,6 +17,8 @@ from booking.domain.models import (
     RoomId,
     TimeRange,
 )
+from booking.ports.booking_details import RoomDetails
+from booking.ports.repository import Position
 
 _INSERT = """
     INSERT INTO bookings (
@@ -84,6 +87,42 @@ class PostgresBookingRepository:
 
     def __init__(self, connection: asyncpg.Connection) -> None:
         self._connection = connection
+
+    async def owns_venue(self, actor: UUID, venue: UUID) -> bool:
+        return bool(
+            await self._connection.fetchval(
+                "SELECT 1 FROM venues WHERE id = $1 AND owner_id = $2", venue, actor
+            )
+        )
+
+    async def page(
+        self, actor: UUID, venue: UUID | None, after: Position | None, limit: int
+    ) -> list[tuple[Booking, RoomDetails]]:
+        start, last_id = after or (None, None)
+        rows = await self._connection.fetch(
+            """
+            SELECT b.*, r.name AS room_name, u.contact_info
+              FROM bookings b
+              JOIN rooms r ON r.id = b.room_id
+              JOIN venues v ON v.id = r.venue_id
+              JOIN users u ON u.id = v.owner_id
+             WHERE (($2::uuid IS NULL AND b.musician_id = $1)
+                 OR (v.id = $2 AND v.owner_id = $1))
+               AND ($3::timestamptz IS NULL OR (b.starts_at, b.id) > ($3, $4::uuid))
+             ORDER BY b.starts_at, b.id
+             LIMIT $5
+        """,
+            actor,
+            venue,
+            start,
+            last_id,
+            limit,
+        )
+        bookings = await self._with_cancellations(rows)
+        return [
+            (b, RoomDetails(row["room_name"], row["contact_info"]))
+            for b, row in zip(bookings, rows, strict=True)
+        ]
 
     async def add(self, booking: Booking) -> None:
         payment = booking.payment

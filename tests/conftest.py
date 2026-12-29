@@ -15,12 +15,13 @@ from testcontainers.community.postgres import PostgresContainer
 from booking.adapters.in_memory_repository import InMemoryBookingRepository
 from booking.adapters.logging_notifier import LoggingNotifier
 from booking.adapters.system_clock import SystemClock, UuidIdGenerator
-from booking.api.dependencies import current_musician, get_booking_service
+from booking.api.dependencies import current_actor, get_booking_service
 from booking.app import create_app
 from booking.config import Settings
 from booking.domain.models import Booking, BookingId, MusicianId, RoomId
 from booking.domain.pricing import Tariff
 from booking.ports.booking_details import RoomDetails
+from booking.services.booking_pages import Actor
 from booking.services.booking_service import BookingService
 from booking.services.policies import policy_for
 from booking.services.reservations import Reservations
@@ -78,6 +79,9 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
     monkeypatch.setattr("booking.app.create_pool", _create_pool)
     app = create_app(settings=settings)
     repository = InMemoryBookingRepository()
+    venue = UUID("dddddddd-dddd-dddd-dddd-ddddddddddd1")
+    repository.owners[venue] = UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1")
+    repository.venues[RoomId("11111111-1111-1111-1111-111111111111")] = venue
     service = BookingService(
         repository=repository,
         clock=SystemClock(),
@@ -87,8 +91,8 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
     )
     reservations = Reservations(service, repository, _Details())
     app.dependency_overrides[get_booking_service] = lambda: reservations
-    app.dependency_overrides[current_musician] = lambda: MusicianId(
-        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+    app.dependency_overrides[current_actor] = lambda: Actor(
+        UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"), "musician"
     )
     with TestClient(app) as test_client:
         yield test_client

@@ -24,7 +24,16 @@ _MISSING = Problem(404, "missing", "Ресурс не найден")  # noqa: RU
 _VALIDATION = Problem(422, "validation", "Ошибка проверки данных")
 _INTERNAL = Problem(500, "internal", "Внутренняя ошибка сервера")
 
+_FORBIDDEN = Problem(403, "forbidden", "Операция недоступна для этой роли")
+
 _DOMAIN: dict[type[errors.DomainError], tuple[Problem, tuple[str, ...], str]] = {
+    errors.AccessDenied: (_FORBIDDEN, (), ""),
+    errors.InvalidCursor: (_VALIDATION, ("cursor",), "Некорректный курсор страницы"),
+    errors.InvalidSelection: (
+        _VALIDATION,
+        ("mine", "venue_id"),
+        "Укажите только mine=true или venue_id",
+    ),
     errors.BookingNotFound: (_MISSING, (), ""),
     errors.IdempotencyKeyReused: (
         _VALIDATION,
@@ -60,7 +69,7 @@ _DOMAIN: dict[type[errors.DomainError], tuple[Problem, tuple[str, ...], str]] = 
 _HTTP = {
     400: Problem(400, "bad-query", "Некорректные параметры запроса"),
     401: Problem(401, "unauthorized", "Недействительный или отсутствующий маркер"),
-    403: Problem(403, "forbidden", "Операция недоступна для этой роли"),
+    403: _FORBIDDEN,
     404: _MISSING,
     409: Problem(409, "state-conflict", "Операция недоступна в текущем состоянии"),
     422: _VALIDATION,

@@ -3,10 +3,10 @@
 from typing import Annotated, Self
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from booking.api.dependencies import current_musician, get_booking_service
+from booking.api.dependencies import current_actor, current_musician, get_booking_service
 from booking.domain.models import (
     BookingId,
     BookingRequest,
@@ -15,6 +15,7 @@ from booking.domain.models import (
     RoomId,
     TimeRange,
 )
+from booking.services.booking_pages import Actor, list_bookings
 from booking.services.reservations import VENUE_TIME, Reservation, Reservations
 
 router = APIRouter(prefix="/v1/bookings", tags=["Bookings"])
@@ -70,6 +71,28 @@ async def create_booking(
     else:
         response.headers["Location"] = f"/v1/bookings/{result.booking.id}"
     return BookingResponse.from_result(result)
+
+
+class BookingPage(BaseModel):
+    items: list[BookingResponse]
+    next_cursor: str | None
+
+
+@router.get("", operation_id="listBookings")
+async def booking_page(
+    actor: Annotated[Actor, Depends(current_actor)],
+    service: Service,
+    mine: bool | None = None,
+    venue_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=1024)] = None,
+) -> BookingPage:
+    items, following = await list_bookings(
+        service.repository, actor, mine=mine, venue=venue_id, limit=limit, cursor=cursor
+    )
+    return BookingPage(
+        items=[BookingResponse.from_result(item) for item in items], next_cursor=following
+    )
 
 
 @router.get("/{id}", operation_id="getBooking")
