@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from booking.api.dependencies import get_catalog, require_roles
 from booking.domain.models import Actor
@@ -47,7 +47,8 @@ async def venues(
 ) -> VenuePage:
     offset = (page - 1) * limit
     if offset > 2**63 - 1 or "\x00" in query:
-        raise HTTPException(400)
+        # No PostgreSQL row can match this offset or contain a NUL byte.
+        return VenuePage(items=[], page=page, limit=limit, has_more=False)
     rows = await store.venues(query, offset, limit + 1)
     return VenuePage(
         items=[Venue.model_validate(r) for r in rows[:limit]],
@@ -64,9 +65,15 @@ async def rooms(venue_id: UUID, store: Store) -> list[Room]:
 
 @router.get("/rooms/{id}/slots", operation_id="listSlots")
 async def list_slots(
-    id: UUID, day: Annotated[date, Query(alias="date")], store: Store
+    id: UUID,
+    day: Annotated[str, Query(alias="date", pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")],
+    store: Store,
 ) -> list[Slot]:
-    return await slots(store, id, day)
+    try:
+        parsed = date.fromisoformat(day)
+    except ValueError as exc:
+        raise HTTPException(422) from exc
+    return await slots(store, id, parsed)
 
 
 Owner = Annotated[Actor, Depends(require_roles("owner"))]
@@ -75,6 +82,13 @@ Moderator = Annotated[Actor, Depends(require_roles("moderator"))]
 
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @field_validator("*")
+    @classmethod
+    def reject_nul(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("NUL is not allowed")
+        return value
 
 
 class VenueInput(Input):

@@ -108,6 +108,8 @@ def main() -> int:
                     return 0
                 cmd = [
                     "schemathesis",
+                    "--config-file",
+                    str(ROOT / "schemathesis.toml"),
                     "run",
                     str(SPEC),
                     "--url",

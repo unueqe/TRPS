@@ -78,7 +78,9 @@ async def create_booking(
 
 class CancellationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    reason: str | None = Field(default=None, min_length=1, max_length=500, pattern=r"\S")
+    reason: str | None = Field(
+        default=None, min_length=1, max_length=500, pattern=r"^[^\x00]*[^\s\x00][^\x00]*$"
+    )
 
 
 @router.post("/{id}/cancellation", operation_id="cancelBooking")

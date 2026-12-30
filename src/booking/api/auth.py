@@ -40,6 +40,13 @@ class Credentials(BaseModel):
 
 
 class Registration(Credentials):
+    @field_validator("display_name")
+    @classmethod
+    def valid_name(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("NUL is not allowed")
+        return value
+
     display_name: str = Field(min_length=1, max_length=255, pattern=r"\S")
 
 

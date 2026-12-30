@@ -142,6 +142,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
         status = exc.status_code
+        if status == 400 and exc.detail == "There was an error parsing the body":
+            return _response(
+                request, _VALIDATION, [{"field": "body", "message": "Invalid JSON encoding"}]
+            )
         problem = _HTTP.get(status)
         if problem is None:
             title = HTTPStatus(status).phrase if status in HTTPStatus else "HTTP error"

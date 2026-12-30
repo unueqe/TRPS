@@ -1,0 +1,9 @@
+# Random signatures cannot authenticate generated payment events (AC-04.4).
+[[operations]]
+include-operation-id = "confirmPayment"
+checks.positive_data_acceptance.expected-statuses = [200,400,409]
+
+# Cross-field rules: exclusive filters, valid cursors, time windows and tariff overlap.
+[[operations]]
+include-operation-id = ["listBookings","createBooking","replaceTariffs","cancelBooking"]
+checks.positive_data_acceptance.expected-statuses = ["2xx",401,403,404,409,422]

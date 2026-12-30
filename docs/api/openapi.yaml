@@ -852,6 +852,7 @@ components:
           maxLength: 254
         display_name:
           type: "string"
+          not: {pattern: '\u0000'}
           minLength: 1
           maxLength: 255
           pattern: "\\S"
@@ -937,11 +938,13 @@ components:
       properties:
         name:
           type: "string"
+          not: {pattern: '\u0000'}
           minLength: 1
           maxLength: 255
           pattern: "\\S"
         address:
           type: "string"
+          not: {pattern: '\u0000'}
           minLength: 1
           maxLength: 500
           pattern: "\\S"
@@ -954,6 +957,7 @@ components:
         id: {$ref: '#/components/schemas/Id'}
         name:
           type: "string"
+          not: {pattern: '\u0000'}
           minLength: 1
           maxLength: 255
           pattern: "\\S"
@@ -992,11 +996,13 @@ components:
       properties:
         name:
           type: "string"
+          not: {pattern: '\u0000'}
           minLength: 1
           maxLength: 255
           pattern: "\\S"
         equipment:
           type: "string"
+          not: {pattern: '\u0000'}
           maxLength: 2000
 
     Room:
@@ -1113,6 +1119,7 @@ components:
       properties:
         reason:
           type: "string"
+          not: {pattern: '\u0000'}
           minLength: 1
           maxLength: 500
           pattern: "\\S"
@@ -1127,6 +1134,7 @@ components:
           enum: ["approved","rejected"]
         reason:
           type: "string"
+          not: {pattern: '\u0000'}
           minLength: 1
           maxLength: 500
           pattern: "\\S"

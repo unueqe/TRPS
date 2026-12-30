@@ -369,3 +369,18 @@ async def test_real_role_boundaries(api: AsyncClient) -> None:
         await api.post(route, headers=moderator, json={**decision, "moderated_by": OWNER})
     ).status_code == 422
     assert (await api.post(route, headers=moderator, json=decision)).status_code == 200
+
+
+async def test_contract_regressions(api: AsyncClient, actors: list[Actor]) -> None:
+    for bad_date in ("0", "2035-02-30"):
+        result = await api.get(f"rooms/{ROOM}/slots", params={"date": bad_date})
+        assert result.status_code == 422
+    result = await api.get("venues", params={"page": str(2**63)})
+    assert result.status_code == 200 and result.json()["items"] == []
+    actors.append(Actor(UUID(OWNER), "owner"))
+    for field in ("name", "address"):
+        body = {"name": "Test", "address": "Street", field: "test\x00"}
+        assert (await api.post("venues", json=body)).status_code == 422
+    for raw in (b"\xff", bytes(5)):
+        result = await api.post("venues", content=raw, headers={"Content-Type": "application/json"})
+        assert result.status_code == 422 and result.json()["errors"][0]["field"] == "body"
