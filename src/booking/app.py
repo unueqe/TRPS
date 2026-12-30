@@ -11,6 +11,7 @@ from booking.adapters.db import create_pool
 from booking.api import bookings, catalog, payments, system
 from booking.api.dependencies import authenticate_request
 from booking.api.errors import install_error_handlers
+from booking.api.headers import BookingAPI
 from booking.api.middleware import request_context
 from booking.api.rate_limit import LoginLimiter
 from booking.config import Settings, get_settings
@@ -31,7 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.pool.close()
             structlog.get_logger().info("database_pool_closed")
 
-    app = FastAPI(
+    app = BookingAPI(
         dependencies=[Depends(authenticate_request)],
         title="Booking API",
         version=settings.app_version,

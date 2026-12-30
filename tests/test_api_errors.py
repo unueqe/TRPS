@@ -62,6 +62,8 @@ def test_safe_failure(client: TestClient, error: type[Exception]) -> None:
         response = probe.get("/failure", headers={"X-Request-Id": "demo-2"})
     if error is RuntimeError:
         assert_problem(response, 500, "internal")
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["X-Frame-Options"] == "DENY"
     else:
         assert_problem(response, 404, "missing")
     assert response.json()["request_id"] == "demo-2"
