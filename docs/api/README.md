@@ -88,3 +88,26 @@ JWT передаётся в `Authorization: Bearer …`. Публичные оп
 При выходе дополнительно нужен JWT доступа. Сервер удаляет хеш только
 для маркера текущего пользователя. Уже выданный JWT остаётся действительным
 до истечения срока согласно [ADR-0004](../adr/0004-authentication-strategy.md).
+
+## Schemathesis
+
+В WSL из корня проекта при запущенном Docker выполните одну из команд.
+Сервер и отдельная PostgreSQL создаются и останавливаются автоматически.
+Миграции и учебные данные загружаются во временную базу.
+
+```bash
+uv run python scripts/check_contract.py
+uv run python scripts/check_contract.py --role Alice
+uv run python scripts/check_contract.py --role Owner
+uv run python scripts/check_contract.py --role Moderator
+uv run python scripts/check_contract.py --scenario
+```
+
+Первая команда проверяет все операции без заранее выданного JWT. Для
+быстрого прогона добавьте `--max-examples 5` (обычно 50). Ролевые прогоны
+получают JWT через вход. Последняя команда проверяет цепочку от входа
+и обновления сессии до оплаты, вебхука и выхода.
+
+[Первый запуск и исправления](schemathesis.md). В частности, сервер принимал
+`date=0`, а нулевой символ в названии точки приводил к 500. После исправления
+оба запроса возвращают 422.
