@@ -10,10 +10,13 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
+from booking.adapters.postgres_accounts import PostgresAccounts
 from booking.api.dependencies import current_actor, get_unit_of_work
 from booking.app import create_app
 from booking.config import Settings
+from booking.domain.errors import InvalidCredentials
 from booking.domain.models import Actor
+from booking.services.auth_service import AuthService
 from booking.services.passwords import hash_password, verify_password
 
 VENUE = "dddddddd-dddd-dddd-dddd-ddddddddddd1"
@@ -47,6 +50,22 @@ async def api(
     app.dependency_overrides[current_actor] = actor
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/v1/") as client:
         yield client
+
+
+async def test_registration(api: AsyncClient, seeded: asyncpg.Connection) -> None:
+    data = {"email": "New@example.com", "display_name": "New", "password": "music-lab-demo"}
+    assert (await api.post("auth/registration", json={**data, "role": "owner"})).status_code == 422
+    result = await api.post("auth/registration", json=data)
+    assert result.status_code == 201
+    assert result.json()["role"] == "musician" and "password" not in result.json()
+    assert (await api.post("auth/registration", json=data)).status_code == 409
+    service = AuthService(PostgresAccounts(seeded))
+    assert (
+        str((await service.authenticate(data["email"], data["password"])).id) == result.json()["id"]
+    )
+    for email in (data["email"], "missing@example.com"):
+        with pytest.raises(InvalidCredentials):
+            await service.authenticate(email, "wrong")
 
 
 async def test_seed_passwords(seeded: asyncpg.Connection) -> None:

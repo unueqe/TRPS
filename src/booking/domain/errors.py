@@ -25,6 +25,10 @@ class InvalidTariffs(DomainError):
     """An interval is reversed or covered by multiple rates."""
 
 
+class InvalidCredentials(DomainError):
+    """Same response for invalid password and unknown account."""
+
+
 class InvalidWebhook(DomainError):
     """Unverified payment notification."""
 

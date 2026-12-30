@@ -39,6 +39,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     app.add_middleware(BaseHTTPMiddleware, dispatch=request_context)
     app.include_router(system.router)
+    from booking.api import auth
+
+    app.include_router(auth.router)
     app.include_router(bookings.router)
     app.include_router(catalog.router)
     app.include_router(payments.router)
