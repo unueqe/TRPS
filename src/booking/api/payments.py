@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from booking.api.bookings import Musician, Service
@@ -24,7 +24,11 @@ class Payment(BaseModel):
 
 
 @router.post("/bookings/{id}/payment", operation_id="startPayment")
-async def start_payment(id: UUID, musician: Musician, service: Service) -> Payment:
+async def start_payment(
+    id: UUID, musician: Musician, service: Service, request: Request
+) -> Payment:
+    if await request.body():
+        raise HTTPException(422)
     payment = await initiate(service.repository, BookingId(str(id)), musician)
     assert payment.transaction_id
     return Payment(

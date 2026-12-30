@@ -1,1 +1,1 @@
-["musician_id", "user_id", "role"]
+["musician_id", "user_id", "role", "owner_id", "status", "amount", "transaction_id", "paid_at"]

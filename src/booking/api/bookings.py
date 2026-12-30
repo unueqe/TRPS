@@ -99,17 +99,27 @@ class BookingPage(BaseModel):
     next_cursor: str | None
 
 
+class BookingFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mine: bool | None = None
+    venue_id: UUID | None = None
+    limit: int = Field(default=20, ge=1, le=100)
+    cursor: str | None = Field(default=None, min_length=1, max_length=1024)
+
+
 @router.get("", operation_id="listBookings")
 async def booking_page(
     actor: BookingActor,
     service: Service,
-    mine: bool | None = None,
-    venue_id: UUID | None = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    cursor: Annotated[str | None, Query(min_length=1, max_length=1024)] = None,
+    filters: Annotated[BookingFilters, Query()],
 ) -> BookingPage:
     items, following = await list_bookings(
-        service.repository, actor, mine=mine, venue=venue_id, limit=limit, cursor=cursor
+        service.repository,
+        actor,
+        mine=filters.mine,
+        venue=filters.venue_id,
+        limit=filters.limit,
+        cursor=filters.cursor,
     )
     return BookingPage(
         items=[BookingResponse.from_result(item) for item in items], next_cursor=following
