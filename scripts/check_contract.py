@@ -17,6 +17,25 @@ from testcontainers.community.postgres import PostgresContainer
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "docs/api/openapi.yaml"
+ROLES = {
+    "Alice": [
+        "createBooking",
+        "getBooking",
+        "listBookings",
+        "cancelBooking",
+        "startPayment",
+        "logout",
+    ],
+    "Owner": [
+        "createVenue",
+        "updateVenue",
+        "createRoom",
+        "replaceTariffs",
+        "listBookings",
+        "cancelBooking",
+    ],
+    "Moderator": ["moderateVenue"],
+}
 
 
 async def seed(dsn: str) -> None:
@@ -32,6 +51,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-examples", type=int, default=50)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--role", choices=ROLES)
     args = parser.parse_args()
     with (
         PostgresContainer("postgres:17-alpine", driver=None) as postgres,
@@ -41,6 +61,8 @@ def main() -> int:
         dsn = postgres.get_connection_url()
         env = dict(
             os.environ,
+            no_proxy="localhost,127.0.0.1",
+            NO_PROXY="localhost,127.0.0.1",
             DATABASE_URL=dsn,
             ENVIRONMENT="test",
             JWT_SECRET=secrets.token_hex(48),
@@ -99,6 +121,19 @@ def main() -> int:
                     "--max-redirects",
                     "0",
                 ]
+                if args.role:
+                    name = args.role
+                    login = client.post(
+                        "/v1/auth/token",
+                        json={
+                            "email": name.lower() + "@example.com",
+                            "password": name + "-Lab4-Demo!",
+                        },
+                    )
+                    login.raise_for_status()
+                    cmd.extend(["-H", "Authorization: Bearer " + login.json()["access_token"]])
+                    for operation in ROLES[name]:
+                        cmd.extend(["--include-operation-id", operation])
                 return subprocess.run(cmd, cwd=work, env=env).returncode
         finally:
             server.terminate()
