@@ -32,12 +32,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.pool.close()
             structlog.get_logger().info("database_pool_closed")
 
+    development = settings.environment == "development"
     app = BookingAPI(
         dependencies=[Depends(authenticate_request)],
         title="Booking API",
         version=settings.app_version,
-        docs_url="/docs",
-        openapi_url="/openapi.json",
+        docs_url="/docs" if development else None,
+        redoc_url="/redoc" if development else None,
+        openapi_url="/openapi.json" if development else None,
         lifespan=lifespan,
     )
     app.cors_origins = tuple(settings.cors_allowed_origins)

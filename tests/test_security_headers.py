@@ -1,6 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from booking.app import create_app
+from booking.config import Environment, Settings
+
 
 @pytest.mark.parametrize(
     ("path", "status"), [("/health", 200), ("/unknown", 404), ("/v1/bookings", 422)]
@@ -53,3 +56,20 @@ def test_actual_origin(client: TestClient) -> None:
         "Access-Control-Allow-Origin"
         not in client.get("/health", headers={"Origin": "https://other.example"}).headers
     )
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected"), [("development", 200), ("test", 404), ("production", 404)]
+)
+def test_documentation(settings: Settings, environment: Environment, expected: int) -> None:
+    app = create_app(settings.model_copy(update={"environment": environment}))
+    # No lifespan needed for documentation or health probes.
+    client = TestClient(app)
+    try:
+        for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+            assert client.get(path).status_code == expected, path
+        assert client.get("/health").status_code == 200
+        assert client.get("/version").status_code == 200
+        assert client.get("/v1/bookings?mine=true").status_code == 401
+    finally:
+        client.close()
