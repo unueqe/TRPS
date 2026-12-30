@@ -1,7 +1,13 @@
+from pathlib import Path
+from uuid import UUID
+
 import asyncpg
 
 from booking.domain.errors import DuplicateResource
 from booking.domain.models import Actor
+
+_STORE = Path(__file__).with_name("store_session.sql").read_text()
+_CONSUME = Path(__file__).with_name("consume_session.sql").read_text()
 
 
 class PostgresAccounts:
@@ -28,3 +34,10 @@ class PostgresAccounts:
             "SELECT id,role,password_hash FROM users WHERE email=$1", email
         )
         return (Actor(row["id"], row["role"]), row["password_hash"]) if row else None
+
+    async def store(self, digest: str, account: UUID) -> None:
+        await self.db.execute(_STORE, digest, account)
+
+    async def consume(self, digest: str, account: UUID | None) -> Actor | None:
+        row = await self.db.fetchrow(_CONSUME, digest, account)
+        return Actor(row["id"], row["role"]) if row else None

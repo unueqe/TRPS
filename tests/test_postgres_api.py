@@ -44,8 +44,10 @@ async def api(
     app = create_app(settings)
     app.dependency_overrides[get_unit_of_work] = TestTransaction
 
-    async def actor() -> Actor:
-        return actors[-1]
+    from fastapi import Request
+
+    async def actor(request: Request) -> Actor:
+        return actors[-1] if actors else await current_actor(request, settings)
 
     app.dependency_overrides[current_actor] = actor
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/v1/") as client:
@@ -238,3 +240,29 @@ async def test_fixed_price_and_foreign_cancellation(api: AsyncClient, actors: li
         assert (await api.post(url + "/cancellation", json={"reason": "closed"})).status_code == 404
     actors.append(musician)
     assert (await api.get(url)).json() == booking
+
+
+async def test_session(api: AsyncClient, seeded: asyncpg.Connection) -> None:
+    from hashlib import sha256
+
+    result = await api.post(
+        "auth/token", json={"email": "alice@example.com", "password": "Alice-Lab4-Demo!"}
+    )
+    assert result.status_code == 200
+    pair = result.json()
+    raw = pair["refresh_token"]
+    assert (
+        await seeded.fetchval("SELECT token_hash FROM refresh_tokens")
+        == sha256(raw.encode()).hexdigest()
+    )
+    api.headers["Authorization"] = "Bearer " + raw
+    assert (await api.get("bookings?mine=true")).status_code == 401
+    api.headers["Authorization"] = "Bearer " + pair["access_token"]
+    assert (await api.get("bookings?mine=true")).status_code == 200
+    body = {"refresh_token": raw}
+    new = (await api.post("auth/refresh", json=body)).json()
+    assert new["refresh_token"] != raw
+    assert (await api.post("auth/refresh", json=body)).status_code == 401
+    body = {"refresh_token": new["refresh_token"]}
+    assert (await api.post("auth/logout", json=body)).status_code == 204
+    assert (await api.post("auth/refresh", json=body)).status_code == 401
