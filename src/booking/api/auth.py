@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_va
 from booking.adapters.db import UnitOfWork
 from booking.adapters.postgres_accounts import PostgresAccounts
 from booking.api.dependencies import current_actor, get_unit_of_work
+from booking.api.rate_limit import limit_login
 from booking.api.security import TTL, issue_access
 from booking.config import Settings, get_settings
 from booking.domain.models import Actor
@@ -80,7 +81,7 @@ async def pair(
     )
 
 
-@router.post("/token", operation_id="issueTokens")
+@router.post("/token", operation_id="issueTokens", dependencies=[Depends(limit_login)])
 async def login(
     payload: Credentials, service: Auth, settings: Config, response: Response
 ) -> Tokens:

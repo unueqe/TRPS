@@ -266,3 +266,17 @@ async def test_session(api: AsyncClient, seeded: asyncpg.Connection) -> None:
     body = {"refresh_token": new["refresh_token"]}
     assert (await api.post("auth/logout", json=body)).status_code == 204
     assert (await api.post("auth/refresh", json=body)).status_code == 401
+
+
+async def test_login_limit(api: AsyncClient) -> None:
+    for i in range(5):
+        email = "alice@example.com" if i % 2 else "absent@example.com"
+        response = await api.post("auth/token", json={"email": email, "password": "wrong"})
+        assert response.status_code == 401
+        assert response.json()["type"] == "urn:trps:problem:credentials"
+    limited = await api.post(
+        "auth/token", json={"email": "alice@example.com", "password": "Alice-Lab4-Demo!"}
+    )
+    assert limited.status_code == 429
+    assert 1 <= int(limited.headers["Retry-After"]) <= 60
+    assert limited.json()["type"] == "urn:trps:problem:rate-limit"
