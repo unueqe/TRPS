@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import pytest
+import yaml  # type: ignore[import-untyped]
 from fastapi.testclient import TestClient
 
 from booking.app import create_app
@@ -71,5 +74,42 @@ def test_documentation(settings: Settings, environment: Environment, expected: i
         assert client.get("/health").status_code == 200
         assert client.get("/version").status_code == 200
         assert client.get("/v1/bookings?mine=true").status_code == 401
+    finally:
+        client.close()
+
+
+def test_cors_methods_match_contract(client: TestClient) -> None:
+    spec = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
+    paths = yaml.safe_load(spec.read_text(encoding="utf-8"))["paths"]
+    verbs = {
+        method.upper()
+        for item in paths.values()
+        for method, op in item.items()
+        if isinstance(op, dict) and "operationId" in op
+    }
+    for verb in verbs:
+        response = client.options(
+            "/v1/venues", headers={"Origin": ORIGIN, "Access-Control-Request-Method": verb}
+        )
+        assert response.status_code == 200
+        assert set(response.headers["Access-Control-Allow-Methods"].split(", ")) == verbs
+
+
+def test_production_cors(settings: Settings) -> None:
+    config = Settings.model_validate(
+        {
+            **settings.model_dump(),
+            "environment": "production",
+            "cors_allowed_origins": ["https://studio.example"],
+        }
+    )
+    client = TestClient(create_app(config))
+    try:
+        for origin in (ORIGIN, "https://studio.example"):
+            response = client.get("/v1/bookings", headers={"Origin": origin})
+            assert response.status_code == 401
+            assert response.headers["Cache-Control"] == "no-store"
+            expected = None if origin == ORIGIN else origin
+            assert response.headers.get("Access-Control-Allow-Origin") == expected
     finally:
         client.close()

@@ -38,7 +38,15 @@ done
 uv run python -m booking                 # запустить сервис
 ```
 
-Сервис доступен на `http://localhost:8080`, описание API — на `http://localhost:8080/docs`.
+Сервис доступен на `http://localhost:8080`. Только в режиме `ENVIRONMENT=development`
+доступны Swagger UI (`/docs`), ReDoc (`/redoc`) и схема FastAPI (`/openapi.json`).
+Контракт проекта хранится в [docs/api/openapi.yaml](docs/api/openapi.yaml).
+
+Для браузерного клиента задайте в `.env` список разрешённых источников,
+например `CORS_ALLOWED_ORIGINS=["https://studio.example"]`. Указывайте схему,
+домен и при необходимости порт без пути и подстановочных знаков.
+По умолчанию в разработке разрешён `http://localhost:5173`, в остальных
+средах список пуст. Для отключения межсайтового доступа задайте `[]`.
 
 ### Полностью в контейнерах
 

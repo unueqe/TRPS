@@ -59,7 +59,12 @@ def test_safe_failure(client: TestClient, error: type[Exception]) -> None:
         raise error("private-database-detail")
 
     with TestClient(app, raise_server_exceptions=False) as probe:
-        response = probe.get("/failure", headers={"X-Request-Id": "demo-2"})
+        response = probe.get(
+            "/failure", headers={"X-Request-Id": "demo-2", "Origin": "http://localhost:5173"}
+        )
+    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
     if error is RuntimeError:
         assert_problem(response, 500, "internal")
         assert response.headers["Cache-Control"] == "no-store"
