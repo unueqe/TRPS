@@ -8,6 +8,13 @@ from booking.config import Settings
 VALID_DATABASE_URL = "postgresql://user:secret@localhost:5432/booking"
 
 
+def test_missing_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("JWT_SECRET")
+    monkeypatch.setenv("DATABASE_URL", VALID_DATABASE_URL)
+    with pytest.raises(ValidationError, match="jwt_secret"):
+        Settings()  # type: ignore[call-arg]
+
+
 def test_defaults_are_applied(monkeypatch: pytest.MonkeyPatch) -> None:
     # arrange
     monkeypatch.setenv("DATABASE_URL", VALID_DATABASE_URL)

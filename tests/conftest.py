@@ -1,3 +1,4 @@
+import secrets
 from collections.abc import AsyncIterator, Iterator
 from datetime import time
 from decimal import Decimal
@@ -10,6 +11,7 @@ import pytest_asyncio
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from testcontainers.community.postgres import PostgresContainer
 
 from booking.adapters.in_memory_repository import InMemoryBookingRepository
@@ -64,6 +66,7 @@ def alembic_config(database_url: str) -> Config:
 def settings() -> Settings:
     return Settings(
         environment="test",
+        jwt_secret=SecretStr(secrets.token_hex(32)),
         log_level="warning",
         app_version="0.0.0-test",
         database_url=TEST_DATABASE_URL,  # type: ignore[arg-type]
@@ -146,3 +149,4 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("JWT_SECRET", secrets.token_hex(32))

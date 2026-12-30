@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     app_version: str = "0.0.0-dev"
 
     database_url: PostgresDsn
+    jwt_secret: SecretStr = Field(min_length=32)
     payment_webhook_secret: SecretStr | None = None
 
 

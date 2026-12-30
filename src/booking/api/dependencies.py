@@ -7,6 +7,7 @@ and domain/ and services/ must not know about the framework.
 from collections.abc import AsyncIterator
 from typing import Annotated
 
+import jwt
 from fastapi import Depends, HTTPException, Request
 
 from booking.adapters.db import UnitOfWork
@@ -15,6 +16,8 @@ from booking.adapters.postgres_booking_details import PostgresBookingDetails
 from booking.adapters.postgres_booking_repository import PostgresBookingRepository
 from booking.adapters.postgres_catalog import PostgresCatalog
 from booking.adapters.system_clock import SystemClock, UuidIdGenerator
+from booking.api.security import verify_access
+from booking.config import Settings, get_settings
 from booking.domain.errors import AccessDenied
 from booking.domain.models import Actor, MusicianId
 from booking.ports.catalog import Catalog
@@ -23,8 +26,15 @@ from booking.services.policies import policy_for
 from booking.services.reservations import Reservations
 
 
-async def current_actor() -> Actor:
-    """Fail closed until the token verifier is wired in step 5."""
+async def current_actor(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> Actor:
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and token:
+        try:
+            return verify_access(token, settings)
+        except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError):
+            pass
     raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
 
 
