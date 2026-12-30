@@ -25,10 +25,24 @@ from booking.services.booking_service import BookingService
 from booking.services.policies import policy_for
 from booking.services.reservations import Reservations
 
+_WITHOUT_ACCESS_TOKEN = {
+    ("GET", "/health"),
+    ("GET", "/version"),
+    ("GET", "/v1/venues"),
+    ("GET", "/v1/rooms"),
+    ("GET", "/v1/rooms/{id}/slots"),
+    ("POST", "/v1/auth/registration"),
+    ("POST", "/v1/auth/token"),
+    ("POST", "/v1/auth/refresh"),  # Requires the session token.
+    ("POST", "/v1/webhooks/payment"),  # Requires a gateway signature.
+}
 
-async def current_actor(
+
+async def authenticate_request(
     request: Request, settings: Annotated[Settings, Depends(get_settings)]
-) -> Actor:
+) -> Actor | None:
+    if (request.method, request.scope["route"].path) in _WITHOUT_ACCESS_TOKEN:
+        return None
     scheme, _, token = request.headers.get("Authorization", "").partition(" ")
     if scheme.lower() == "bearer" and token:
         try:
@@ -36,6 +50,12 @@ async def current_actor(
         except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError):
             pass
     raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+
+
+async def current_actor(actor: Annotated[Actor | None, Depends(authenticate_request)]) -> Actor:
+    if actor is None:
+        raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+    return actor
 
 
 def require_roles(*allowed: str) -> Callable[..., Awaitable[Actor]]:

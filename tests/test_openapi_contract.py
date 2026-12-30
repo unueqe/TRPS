@@ -7,7 +7,7 @@ import yaml  # type: ignore[import-untyped]
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from booking.api.dependencies import current_actor
+from booking.api.dependencies import authenticate_request
 
 SPEC = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
 
@@ -34,7 +34,7 @@ def test_business_routes(client: TestClient) -> None:
         for method, op in methods.items()
     }
     assert implemented == expected
-    del app.dependency_overrides[current_actor]
+    del app.dependency_overrides[authenticate_request]
     for path, method in expected:
         operation = spec["paths"][path][method]
         if operation.get("security", spec["security"]) != [{"bearerAuth": []}]:

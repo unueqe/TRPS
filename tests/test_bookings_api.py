@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from booking.api.dependencies import current_actor
+from booking.api.dependencies import authenticate_request
 from booking.domain.models import Actor
 
 PAYLOAD = {
@@ -26,7 +26,7 @@ def test_cancel_and_rebook(client: TestClient) -> None:
     url = client.post(path, json=PAYLOAD).headers["Location"] + "/cancellation"
     app = client.app
     assert isinstance(app, FastAPI)
-    app.dependency_overrides[current_actor] = lambda: Actor(
+    app.dependency_overrides[authenticate_request] = lambda: Actor(
         UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1"), "owner"
     )
     assert client.post(url).status_code == 422
@@ -65,11 +65,11 @@ def test_other_musician_and_missing_token(client: TestClient) -> None:
     path = client.post("/v1/bookings", json=PAYLOAD).headers["Location"]
     app = client.app
     assert isinstance(app, FastAPI)
-    app.dependency_overrides[current_actor] = lambda: Actor(
+    app.dependency_overrides[authenticate_request] = lambda: Actor(
         UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2"), "musician"
     )
     assert client.get(path).status_code == 404
-    del app.dependency_overrides[current_actor]
+    del app.dependency_overrides[authenticate_request]
     assert client.get(path).status_code == 401
     assert client.post("/v1/bookings", json=PAYLOAD).status_code == 401
 
@@ -142,7 +142,7 @@ def test_booking_pages(client: TestClient) -> None:
     assert second["next_cursor"] is None
     app = client.app
     assert isinstance(app, FastAPI)
-    app.dependency_overrides[current_actor] = lambda: Actor(uuid4(), "musician")
+    app.dependency_overrides[authenticate_request] = lambda: Actor(uuid4(), "musician")
     assert client.get(path + "?mine=true").json() == {"items": [], "next_cursor": None}
     assert client.get(path, params={"mine": "true", "cursor": cursor}).status_code == 422
 
@@ -154,11 +154,11 @@ def test_owner_calendar(client: TestClient) -> None:
     url = path + "?venue_id=" + VENUE
     booking = client.post(path, json=PAYLOAD).json()
     assert client.get(url).status_code == 403
-    app.dependency_overrides[current_actor] = lambda: Actor(
+    app.dependency_overrides[authenticate_request] = lambda: Actor(
         UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1"), "owner"
     )
     assert client.get(url).json() == {"items": [booking], "next_cursor": None}
     assert client.get(path + "?mine=true").status_code == 403
     assert client.get(path + "?venue_id=" + str(uuid4())).status_code == 404
-    del app.dependency_overrides[current_actor]
+    del app.dependency_overrides[authenticate_request]
     assert client.get(url).status_code == 401

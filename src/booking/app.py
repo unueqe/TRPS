@@ -4,11 +4,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from booking.adapters.db import create_pool
 from booking.api import bookings, catalog, payments, system
+from booking.api.dependencies import authenticate_request
 from booking.api.errors import install_error_handlers
 from booking.api.middleware import request_context
 from booking.api.rate_limit import LoginLimiter
@@ -31,6 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             structlog.get_logger().info("database_pool_closed")
 
     app = FastAPI(
+        dependencies=[Depends(authenticate_request)],
         title="Booking API",
         version=settings.app_version,
         docs_url="/docs",

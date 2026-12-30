@@ -11,7 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
 from booking.adapters.postgres_accounts import PostgresAccounts
-from booking.api.dependencies import current_actor, get_unit_of_work
+from booking.api.dependencies import authenticate_request, get_unit_of_work
 from booking.app import create_app
 from booking.config import Settings
 from booking.domain.errors import InvalidCredentials
@@ -46,10 +46,10 @@ async def api(
 
     from fastapi import Request
 
-    async def actor(request: Request) -> Actor:
-        return actors[-1] if actors else await current_actor(request, settings)
+    async def actor(request: Request) -> Actor | None:
+        return actors[-1] if actors else await authenticate_request(request, settings)
 
-    app.dependency_overrides[current_actor] = actor
+    app.dependency_overrides[authenticate_request] = actor
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/v1/") as client:
         yield client
 

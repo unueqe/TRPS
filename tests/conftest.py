@@ -17,7 +17,7 @@ from testcontainers.community.postgres import PostgresContainer
 from booking.adapters.in_memory_repository import InMemoryBookingRepository
 from booking.adapters.logging_notifier import LoggingNotifier
 from booking.adapters.system_clock import SystemClock, UuidIdGenerator
-from booking.api.dependencies import current_actor, get_booking_service
+from booking.api.dependencies import authenticate_request, get_booking_service
 from booking.app import create_app
 from booking.config import Settings
 from booking.domain.models import Actor, Booking, BookingId, MusicianId, RoomId
@@ -93,7 +93,7 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
     )
     reservations = Reservations(service, repository, _Details())
     app.dependency_overrides[get_booking_service] = lambda: reservations
-    app.dependency_overrides[current_actor] = lambda: Actor(
+    app.dependency_overrides[authenticate_request] = lambda: Actor(
         UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"), "musician"
     )
     with TestClient(app) as test_client:
