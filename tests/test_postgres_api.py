@@ -2,6 +2,7 @@ import hmac
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from uuid import UUID
 
 import asyncpg
@@ -13,6 +14,7 @@ from booking.api.dependencies import current_actor, get_unit_of_work
 from booking.app import create_app
 from booking.config import Settings
 from booking.domain.models import Actor
+from booking.services.passwords import hash_password, verify_password
 
 VENUE = "dddddddd-dddd-dddd-dddd-ddddddddddd1"
 ROOM = "11111111-1111-1111-1111-111111111111"
@@ -45,6 +47,24 @@ async def api(
     app.dependency_overrides[current_actor] = actor
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/v1/") as client:
         yield client
+
+
+async def test_seed_passwords(seeded: asyncpg.Connection) -> None:
+    rows = await seeded.fetch("SELECT display_name,password_hash FROM users")
+    assert len(rows) == 4
+    for row in rows:
+        assert verify_password(row["password_hash"], row["display_name"] + "-Lab4-Demo!")
+    with pytest.raises(asyncpg.CheckViolationError):
+        async with seeded.transaction():
+            await seeded.execute("UPDATE users SET password_hash='plain'")
+    changed = hash_password("changed")
+    await seeded.execute("UPDATE users SET password_hash=$1 WHERE id=$2", changed, ALICE)
+    placeholder = "$argon2id$v=19$m=65536,t=3,p=4$c2VlZHNhbHR2YWx1ZQ$" + "A" * 43
+    await seeded.execute("UPDATE users SET password_hash=$1 WHERE id=$2", placeholder, OWNER)
+    await seeded.execute((Path(__file__).resolve().parents[1] / "seeds/01_users.sql").read_text())
+    assert await seeded.fetchval("SELECT password_hash FROM users WHERE id=$1", ALICE) == changed
+    restored = await seeded.fetchval("SELECT password_hash FROM users WHERE id=$1", OWNER)
+    assert verify_password(restored, "Owner-Lab4-Demo!")
 
 
 async def test_public_catalog(api: AsyncClient, seeded: asyncpg.Connection) -> None:
