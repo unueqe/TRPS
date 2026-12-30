@@ -66,6 +66,7 @@ def alembic_config(database_url: str) -> Config:
 def settings() -> Settings:
     return Settings(
         environment="test",
+        cors_allowed_origins=["http://localhost:5173"],
         jwt_secret=SecretStr(secrets.token_hex(32)),
         log_level="warning",
         app_version="0.0.0-test",

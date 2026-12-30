@@ -12,6 +12,7 @@ services:
       DATABASE_URL: postgresql://booking:booking@db:5432/booking
       LOG_LEVEL: ${LOG_LEVEL:-info}
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      CORS_ALLOWED_ORIGINS:
       PORT: 8080
       JWT_SECRET: ${JWT_SECRET:-}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}

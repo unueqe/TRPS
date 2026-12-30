@@ -40,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
+    app.cors_origins = tuple(settings.cors_allowed_origins)
     app.state.login_limiter = LoginLimiter()
     install_error_handlers(app)
     app.add_middleware(BaseHTTPMiddleware, dispatch=request_context)

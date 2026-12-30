@@ -87,3 +87,20 @@ def test_unknown_environment_variable_is_ignored(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("LOG_LEVL", "debug")
 
     assert Settings().log_level == "info"  # type: ignore[call-arg]
+
+
+def test_origins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_DATABASE_URL)
+
+    def origins() -> list[str]:
+        return Settings().cors_allowed_origins  # type: ignore[call-arg]
+
+    assert origins() == ["http://localhost:5173"]
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    assert origins() == []
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", '["https://studio.example/"]')
+    assert origins() == ["https://studio.example"]
+    for invalid in ('["*"]', '["https://*.example"]', '["https://studio.example/path"]'):
+        monkeypatch.setenv("CORS_ALLOWED_ORIGINS", invalid)
+        with pytest.raises(ValidationError):
+            origins()

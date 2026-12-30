@@ -1,6 +1,7 @@
 """Apply response policies outside Starlette's server error handler."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -28,6 +29,17 @@ class SecurityHeaders:
 
 
 class BookingAPI(FastAPI):
+    cors_origins: tuple[str, ...] = ()
+
     def build_middleware_stack(self) -> ASGIApp:
         # Ordinary app middleware runs inside the fallback 500 handler.
-        return SecurityHeaders(super().build_middleware_stack())
+        cors = CORSMiddleware(
+            super().build_middleware_stack(),
+            allow_origins=self.cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+            expose_headers=["Location", "X-Request-Id", "Retry-After"],
+            max_age=600,
+        )
+        return SecurityHeaders(cors)

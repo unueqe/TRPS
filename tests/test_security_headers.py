@@ -12,3 +12,44 @@ def test_headers(client: TestClient, path: str, status: int) -> None:
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["Referrer-Policy"] == "no-referrer"
     assert response.headers["Cache-Control"] == "no-store"
+
+
+ORIGIN = "http://localhost:5173"
+
+
+@pytest.mark.parametrize(
+    ("origin", "method", "header", "status"),
+    [
+        (ORIGIN, "PUT", "Authorization, Content-Type, Idempotency-Key", 200),
+        ("https://other.example", "GET", "Authorization", 400),
+        (ORIGIN, "DELETE", "Authorization", 400),
+        (ORIGIN, "POST", "X-Unknown", 400),
+    ],
+)
+def test_preflight(client: TestClient, origin: str, method: str, header: str, status: int) -> None:
+    response = client.options(
+        "/v1/bookings",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": method,
+            "Access-Control-Request-Headers": header,
+        },
+    )
+    assert response.status_code == status
+    assert response.headers["Cache-Control"] == "no-store"
+    if status == 200:
+        assert response.headers["Access-Control-Allow-Origin"] == ORIGIN
+        assert response.headers["Access-Control-Allow-Credentials"] == "true"
+        assert response.headers["Access-Control-Max-Age"] == "600"
+    if origin != ORIGIN:
+        assert "Access-Control-Allow-Origin" not in response.headers
+
+
+def test_actual_origin(client: TestClient) -> None:
+    headers = client.get("/health", headers={"Origin": ORIGIN}).headers
+    assert headers["Access-Control-Allow-Origin"] == ORIGIN
+    assert "Location" in headers["Access-Control-Expose-Headers"]
+    assert (
+        "Access-Control-Allow-Origin"
+        not in client.get("/health", headers={"Origin": "https://other.example"}).headers
+    )
