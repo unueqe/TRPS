@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from booking.api.dependencies import current_actor, current_musician, get_booking_service
+from booking.api.dependencies import current_musician, get_booking_service, require_roles
 from booking.domain.models import (
     Actor,
     BookingId,
@@ -22,6 +22,7 @@ from booking.services.reservations import VENUE_TIME, Reservation, Reservations
 
 router = APIRouter(prefix="/v1/bookings", tags=["Bookings"])
 Musician = Annotated[MusicianId, Depends(current_musician)]
+BookingActor = Annotated[Actor, Depends(require_roles("musician", "owner"))]
 Service = Annotated[Reservations, Depends(get_booking_service, scope="function")]
 
 
@@ -83,7 +84,7 @@ class CancellationInput(BaseModel):
 @router.post("/{id}/cancellation", operation_id="cancelBooking")
 async def cancel_booking(
     id: UUID,
-    actor: Annotated[Actor, Depends(current_actor)],
+    actor: BookingActor,
     service: Service,
     payload: CancellationInput | None = None,
 ) -> BookingResponse:
@@ -100,7 +101,7 @@ class BookingPage(BaseModel):
 
 @router.get("", operation_id="listBookings")
 async def booking_page(
-    actor: Annotated[Actor, Depends(current_actor)],
+    actor: BookingActor,
     service: Service,
     mine: bool | None = None,
     venue_id: UUID | None = None,

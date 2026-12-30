@@ -4,7 +4,7 @@ It belongs to the delivery layer: it wires FastAPI dependencies,
 and domain/ and services/ must not know about the framework.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
 
 import jwt
@@ -38,9 +38,18 @@ async def current_actor(
     raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
 
 
-async def current_musician(actor: Annotated[Actor, Depends(current_actor)]) -> MusicianId:
-    if actor.role != "musician":
-        raise AccessDenied
+def require_roles(*allowed: str) -> Callable[..., Awaitable[Actor]]:
+    async def check(actor: Annotated[Actor, Depends(current_actor)]) -> Actor:
+        if actor.role not in allowed:
+            raise AccessDenied
+        return actor
+
+    return check
+
+
+async def current_musician(
+    actor: Annotated[Actor, Depends(require_roles("musician"))],
+) -> MusicianId:
     return MusicianId(str(actor.id))
 
 

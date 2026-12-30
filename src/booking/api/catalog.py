@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from booking.api.dependencies import current_actor, get_catalog
+from booking.api.dependencies import get_catalog, require_roles
 from booking.domain.models import Actor
 from booking.domain.pricing import Tariff
 from booking.ports.catalog import Catalog, Rate
@@ -69,7 +69,8 @@ async def list_slots(
     return await slots(store, id, day)
 
 
-Principal = Annotated[Actor, Depends(current_actor)]
+Owner = Annotated[Actor, Depends(require_roles("owner"))]
+Moderator = Annotated[Actor, Depends(require_roles("moderator"))]
 
 
 class Input(BaseModel):
@@ -97,9 +98,7 @@ class RateInput(Input):
 
 
 @router.post("/venues", status_code=201, operation_id="createVenue")
-async def create_venue(
-    data: VenueInput, response: Response, actor: Principal, store: Store
-) -> Venue:
+async def create_venue(data: VenueInput, response: Response, actor: Owner, store: Store) -> Venue:
     await require_owner(store, actor)
     venue = Venue.model_validate(await store.save_venue(actor.id, None, data.name, data.address))
     response.headers["Location"] = f"/v1/venues/{venue.id}"
@@ -107,14 +106,14 @@ async def create_venue(
 
 
 @router.put("/venues/{id}", operation_id="updateVenue")
-async def update_venue(id: UUID, data: VenueInput, actor: Principal, store: Store) -> Venue:
+async def update_venue(id: UUID, data: VenueInput, actor: Owner, store: Store) -> Venue:
     await require_owner(store, actor, id)
     return Venue.model_validate(await store.save_venue(actor.id, id, data.name, data.address))
 
 
 @router.post("/venues/{id}/rooms", status_code=201, operation_id="createRoom")
 async def create_room(
-    id: UUID, data: RoomInput, response: Response, actor: Principal, store: Store
+    id: UUID, data: RoomInput, response: Response, actor: Owner, store: Store
 ) -> Room:
     await require_owner(store, actor, id)
     room = Room.model_validate(await store.add_room(id, data.name, data.equipment))
@@ -124,7 +123,7 @@ async def create_room(
 
 @router.put("/rooms/{id}/tariffs", operation_id="replaceTariffs")
 async def replace_tariffs(
-    id: UUID, data: list[RateInput], actor: Principal, store: Store
+    id: UUID, data: list[RateInput], actor: Owner, store: Store
 ) -> list[RateInput]:
     await require_owner(store, actor, id, room=True)
     if not data or any(rate.amount == "0.00" for rate in data):
@@ -155,5 +154,5 @@ class ModerationInput(Input):
 
 
 @router.post("/venues/{id}/moderation", operation_id="moderateVenue")
-async def moderate_venue(id: UUID, data: ModerationInput, actor: Principal, store: Store) -> Venue:
+async def moderate_venue(id: UUID, data: ModerationInput, actor: Moderator, store: Store) -> Venue:
     return Venue.model_validate(await moderate(store, actor, id, data.decision, data.reason))
