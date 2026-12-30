@@ -7,6 +7,7 @@ from uuid import uuid4
 import yaml  # type: ignore[import-untyped]
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from jsonschema_rs import Draft202012Validator
 
 from booking.api.dependencies import authenticate_request
 
@@ -46,6 +47,25 @@ def test_examples() -> None:
                 assert "example" in media or media.get("examples"), (key, name)
                 for example in media.get("examples", {}).values():
                     assert "value" in resolve(example), key
+
+
+def test_examples_match_schemas() -> None:
+    for key, op in OPERATIONS.items():
+        bodies = [op["requestBody"]] if "requestBody" in op else []
+        for body in bodies + list(op["responses"].values()):
+            for name, media in resolve(body).get("content", {}).items():
+                examples = [media["example"]] if "example" in media else []
+                examples.extend(
+                    resolve(item)["value"] for item in media.get("examples", {}).values()
+                )
+                schema = {"components": SPECIFICATION["components"], **media["schema"]}
+                validator = Draft202012Validator(schema, validate_formats=True)
+                for example in examples:
+                    assert validator.is_valid(example), (
+                        key,
+                        name,
+                        list(validator.iter_errors(example)),
+                    )
 
 
 def test_business_routes(client: TestClient) -> None:
