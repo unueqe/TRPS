@@ -1,4 +1,4 @@
-"""Check the business operations before authentication is implemented."""
+"""Compare all versioned operations with the contract."""
 
 from pathlib import Path
 from uuid import uuid4
@@ -19,7 +19,7 @@ def test_business_routes(client: TestClient) -> None:
     actual = app.openapi()
 
     def business(path: str) -> bool:
-        return path.startswith("/v1/") and not path.startswith("/v1/auth/")
+        return path.startswith("/v1/")
 
     expected = {
         (path, method): op["operationId"]

@@ -27,7 +27,8 @@
 
 ```bash
 uv sync                                  # поставить зависимости по uv.lock
-cp .env.example .env                     # создать локальную конфигурацию
+cp -n .env.example .env                  # сохранить существующие настройки
+# При первой настройке заполните пустой JWT_SECRET в .env значением команды openssl rand -hex 32
 docker compose up -d db                  # поднять только базу данных
 # для подключения с машины раскомментируйте ports у db в compose.yaml
 uv run alembic upgrade head              # применить миграции
@@ -42,6 +43,7 @@ uv run python -m booking                 # запустить сервис
 ### Полностью в контейнерах
 
 ```bash
+# Перед запуском задайте JWT_SECRET в .env (openssl rand -hex 32).
 docker compose up -d --build
 docker compose run --rm --no-deps api alembic upgrade head
 for f in seeds/*.sql; do

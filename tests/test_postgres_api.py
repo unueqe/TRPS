@@ -280,3 +280,38 @@ async def test_login_limit(api: AsyncClient) -> None:
     assert limited.status_code == 429
     assert 1 <= int(limited.headers["Retry-After"]) <= 60
     assert limited.json()["type"] == "urn:trps:problem:rate-limit"
+
+
+async def test_registered_musician_flow(api: AsyncClient, seeded: asyncpg.Connection) -> None:
+    credentials = {"email": "flow@example.com", "password": "demo-password"}
+    registration = await api.post("auth/registration", json={**credentials, "display_name": "Flow"})
+    assert registration.status_code == 201
+    tokens = (await api.post("auth/token", json=credentials)).json()
+    api.headers["Authorization"] = "Bearer " + tokens["access_token"]
+    request = {
+        "room_id": ROOM,
+        "starts_at": "2035-02-01T10:00:00+06:00",
+        "ends_at": "2035-02-01T11:00:00+06:00",
+    }
+    result = await api.post("bookings", json=request)
+    assert result.status_code == 201
+    assert result.json()["musician_id"] == registration.json()["id"]
+    body = {"refresh_token": tokens["refresh_token"]}
+    owner = (
+        await api.post(
+            "auth/token", json={"email": "owner@example.com", "password": "Owner-Lab4-Demo!"}
+        )
+    ).json()
+    api.headers["Authorization"] = "Bearer " + owner["access_token"]
+    assert (await api.post("auth/logout", json=body)).status_code == 401
+    assert (await api.post("bookings", json=request)).status_code == 403
+    new = (await api.post("auth/refresh", json=body)).json()
+    api.headers["Authorization"] = "Bearer " + new["access_token"]
+    assert (await api.get("bookings?mine=true")).json()["items"] == [result.json()]
+    await seeded.execute(
+        "UPDATE refresh_tokens SET expires_at=now()-interval '1 hour',"
+        " created_at=now()-interval '8 days'"
+    )
+    assert (
+        await api.post("auth/refresh", json={"refresh_token": new["refresh_token"]})
+    ).status_code == 401
