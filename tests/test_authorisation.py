@@ -1,7 +1,11 @@
+from uuid import uuid4
+
+import jwt
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from booking.api.dependencies import authenticate_request
+from booking.config import Settings
 
 
 def test_new_route_requires_authentication(client: TestClient) -> None:
@@ -44,3 +48,17 @@ def test_request_objects_forbid_unknown_fields() -> None:
         Payment,
     ):
         assert model.model_config.get("extra") == "forbid", model.__name__
+
+
+def test_expired_access_rejected(client: TestClient, settings: Settings) -> None:
+    app = client.app
+    assert isinstance(app, FastAPI)
+    del app.dependency_overrides[authenticate_request]
+    expired = jwt.encode(
+        {"sub": str(uuid4()), "typ": "access", "role": "musician", "iat": 1, "exp": 901},
+        settings.jwt_secret.get_secret_value(),
+        algorithm="HS256",
+    )
+    response = client.get("/v1/bookings?mine=true", headers={"Authorization": "Bearer " + expired})
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"

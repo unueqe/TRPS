@@ -7,6 +7,7 @@ from uuid import UUID
 
 import asyncpg
 import pytest
+from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
@@ -27,14 +28,18 @@ MOD = "cccccccc-cccc-cccc-cccc-ccccccccccc1"
 
 
 @pytest.fixture
-def actors() -> list[Actor]:
-    return []
+def actors(test_app: FastAPI) -> list[Actor]:
+    identities: list[Actor] = []
+
+    async def actor(request: Request) -> Actor | None:
+        return identities[-1] if identities else None
+
+    test_app.dependency_overrides[authenticate_request] = actor
+    return identities
 
 
 @pytest.fixture
-async def api(
-    settings: Settings, seeded: asyncpg.Connection, actors: list[Actor]
-) -> AsyncIterator[AsyncClient]:
+def test_app(settings: Settings, seeded: asyncpg.Connection) -> FastAPI:
     class TestTransaction:
         @asynccontextmanager
         async def begin(self) -> AsyncIterator[asyncpg.Connection]:
@@ -44,13 +49,14 @@ async def api(
     app = create_app(settings)
     app.dependency_overrides[get_unit_of_work] = TestTransaction
 
-    from fastapi import Request
+    return app
 
-    async def actor(request: Request) -> Actor | None:
-        return actors[-1] if actors else await authenticate_request(request, settings)
 
-    app.dependency_overrides[authenticate_request] = actor
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/v1/") as client:
+@pytest.fixture
+async def api(test_app: FastAPI) -> AsyncIterator[AsyncClient]:
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app), base_url="http://test/v1/"
+    ) as client:
         yield client
 
 
@@ -315,3 +321,51 @@ async def test_registered_musician_flow(api: AsyncClient, seeded: asyncpg.Connec
     assert (
         await api.post("auth/refresh", json={"refresh_token": new["refresh_token"]})
     ).status_code == 401
+
+
+async def test_real_role_boundaries(api: AsyncClient) -> None:
+    async def login(name: str) -> dict[str, str]:
+        result = await api.post(
+            "auth/token",
+            json={"email": name.lower() + "@example.com", "password": name + "-Lab4-Demo!"},
+        )
+        assert result.status_code == 200
+        return {"Authorization": "Bearer " + result.json()["access_token"]}
+
+    alice, bob, owner, moderator = (
+        await login("Alice"),
+        await login("Bob"),
+        await login("Owner"),
+        await login("Moderator"),
+    )
+    data = {
+        "room_id": ROOM,
+        "starts_at": "2035-02-01T10:00:00+06:00",
+        "ends_at": "2035-02-01T11:00:00+06:00",
+    }
+    created = await api.post("bookings", headers=bob, json=data)
+    assert created.status_code == 201
+    url = "bookings/" + created.json()["id"]
+    for method, suffix in (("GET", ""), ("POST", "/payment"), ("POST", "/cancellation")):
+        denied = await api.request(method, url + suffix, headers=alice)
+        missing = await api.request(method, "bookings/" + VENUE + suffix, headers=alice)
+        assert denied.status_code == missing.status_code == 404
+        assert denied.json()["type"] == missing.json()["type"]
+    assert (await api.get(url, headers=bob)).json() == created.json()
+    assert (await api.put(f"rooms/{ROOM}/tariffs", headers=alice, json=[])).status_code == 403
+    assert (await api.post(url + "/cancellation", headers=moderator)).status_code == 403
+    assert (await api.post(url + "/cancellation", headers=owner)).status_code == 422
+    withdrawn = await api.post(url + "/cancellation", headers=owner, json={"reason": "renovation"})
+    assert withdrawn.json()["status"] == "withdrawn"
+    venue = {"name": "Test", "address": "New"}
+    assert (
+        await api.post("venues", headers=owner, json={**venue, "owner_id": ALICE})
+    ).status_code == 422
+    point = await api.post("venues", headers=owner, json=venue)
+    route = "venues/" + point.json()["id"] + "/moderation"
+    decision = {"decision": "approved"}
+    assert (await api.post(route, headers=owner, json=decision)).status_code == 403
+    assert (
+        await api.post(route, headers=moderator, json={**decision, "moderated_by": OWNER})
+    ).status_code == 422
+    assert (await api.post(route, headers=moderator, json=decision)).status_code == 200
