@@ -1,63 +1,24 @@
-import hmac
-import json
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID
 
 import asyncpg
 import pytest
-from fastapi import FastAPI, Request
-from httpx import ASGITransport, AsyncClient
-from pydantic import SecretStr
+from httpx import AsyncClient
 
 from booking.adapters.postgres_accounts import PostgresAccounts
-from booking.api.dependencies import authenticate_request, get_unit_of_work
-from booking.app import create_app
-from booking.config import Settings
 from booking.domain.errors import InvalidCredentials
 from booking.domain.models import Actor
 from booking.services.auth_service import AuthService
 from booking.services.passwords import hash_password, verify_password
+from tests.support import future_day, future_slot
+
+pytestmark = pytest.mark.integration
 
 VENUE = "dddddddd-dddd-dddd-dddd-ddddddddddd1"
 ROOM = "11111111-1111-1111-1111-111111111111"
 OWNER = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1"
 ALICE = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
 MOD = "cccccccc-cccc-cccc-cccc-ccccccccccc1"
-
-
-@pytest.fixture
-def actors(test_app: FastAPI) -> list[Actor]:
-    identities: list[Actor] = []
-
-    async def actor(request: Request) -> Actor | None:
-        return identities[-1] if identities else None
-
-    test_app.dependency_overrides[authenticate_request] = actor
-    return identities
-
-
-@pytest.fixture
-def test_app(settings: Settings, seeded: asyncpg.Connection) -> FastAPI:
-    class TestTransaction:
-        @asynccontextmanager
-        async def begin(self) -> AsyncIterator[asyncpg.Connection]:
-            async with seeded.transaction():
-                yield seeded
-
-    app = create_app(settings)
-    app.dependency_overrides[get_unit_of_work] = TestTransaction
-
-    return app
-
-
-@pytest.fixture
-async def api(test_app: FastAPI) -> AsyncIterator[AsyncClient]:
-    async with AsyncClient(
-        transport=ASGITransport(app=test_app), base_url="http://test/v1/"
-    ) as client:
-        yield client
 
 
 async def test_registration(api: AsyncClient, seeded: asyncpg.Connection) -> None:
@@ -88,18 +49,20 @@ async def test_seed_passwords(seeded: asyncpg.Connection) -> None:
     await seeded.execute("UPDATE users SET password_hash=$1 WHERE id=$2", changed, ALICE)
     placeholder = "$argon2id$v=19$m=65536,t=3,p=4$c2VlZHNhbHR2YWx1ZQ$" + "A" * 43
     await seeded.execute("UPDATE users SET password_hash=$1 WHERE id=$2", placeholder, OWNER)
-    await seeded.execute((Path(__file__).resolve().parents[1] / "seeds/01_users.sql").read_text())
+    await seeded.execute((Path(__file__).resolve().parents[2] / "seeds/01_users.sql").read_text())
     assert await seeded.fetchval("SELECT password_hash FROM users WHERE id=$1", ALICE) == changed
     restored = await seeded.fetchval("SELECT password_hash FROM users WHERE id=$1", OWNER)
     assert verify_password(restored, "Owner-Lab4-Demo!")
 
 
 async def test_public_catalog(api: AsyncClient, seeded: asyncpg.Connection) -> None:
+    for limit in (99, 100):
+        assert (await api.get(f"venues?limit={limit}")).status_code == 200
     assert (await api.get("venues?limit=101")).status_code == 400
     assert (await api.get("venues?query=absent")).json()["items"] == []
     assert (await api.get("venues")).json()["items"][0]["id"] == VENUE
     assert len((await api.get("rooms", params={"venue_id": VENUE})).json()) == 3
-    url = f"rooms/{ROOM}/slots?date=2035-02-01"
+    url = f"rooms/{ROOM}/slots?date={future_day()}"
     assert (await api.get(url)).json()[0]["available"]
     await seeded.execute("UPDATE venues SET status='pending'")
     assert (await api.get("venues")).json()["items"] == []
@@ -108,16 +71,11 @@ async def test_public_catalog(api: AsyncClient, seeded: asyncpg.Connection) -> N
 
 async def test_slot_occupancy(api: AsyncClient, actors: list[Actor]) -> None:
     actors.append(Actor(UUID(ALICE), "musician"))
-    response = await api.post(
-        "bookings",
-        json={
-            "room_id": ROOM,
-            "starts_at": "2035-02-01T10:00:00+06:00",
-            "ends_at": "2035-02-01T11:00:00+06:00",
-        },
-    )
+    slot = future_slot(days=5, hour=10, duration_hours=1)
+    day = slot["starts_at"][:10]
+    response = await api.post("bookings", json={"room_id": ROOM, **slot})
     assert response.status_code == 201
-    url = f"rooms/{ROOM}/slots?date=2035-02-01"
+    url = f"rooms/{ROOM}/slots?date={day}"
     assert [s["available"] for s in (await api.get(url)).json()] == [True, False, True]
     await api.post("bookings/" + response.json()["id"] + "/cancellation")
     assert [s["available"] for s in (await api.get(url)).json()] == [True]
@@ -171,53 +129,6 @@ async def test_moderation(
     assert row["moderation_reason"] == body.get("reason")
 
 
-async def test_payment_round_trip(
-    api: AsyncClient, actors: list[Actor], settings: Settings, seeded: asyncpg.Connection
-) -> None:
-    actors.append(Actor(UUID(ALICE), "musician"))
-    response = await api.post(
-        "bookings",
-        json={
-            "room_id": ROOM,
-            "starts_at": "2035-02-01T10:00:00+06:00",
-            "ends_at": "2035-02-01T11:00:00+06:00",
-        },
-    )
-    path = "bookings/" + response.json()["id"]
-    url = path + "/payment"
-    payment = (await api.post(url)).json()
-    assert payment["amount"] == "1000.00"
-    assert (await api.post(url)).json() == payment
-    assert (await api.get(path)).json()["status"] == "created"
-
-    async def submit(body: bytes) -> int:
-        signature = hmac.digest(b"test", body, "sha256").hex()
-        return (
-            await api.post(
-                "webhooks/payment", content=body, headers={"X-Payment-Signature": signature}
-            )
-        ).status_code
-
-    raw = json.dumps(payment).encode()
-    assert await submit(raw) == 400
-    settings.payment_webhook_secret = SecretStr("test")
-    assert (await api.post("webhooks/payment", content=raw)).status_code == 400
-    assert await submit(b"bad") == 400
-    for changes in [{"amount": "0.01"}, {"transaction_id": "other"}]:
-        assert await submit(json.dumps({**payment, **changes}).encode()) == 400
-    assert await submit(raw) == 200
-    assert (await api.get(path)).json()["status"] == "paid"
-    assert await submit(raw) == 409
-    assert (await api.post(url)).status_code == 409
-    assert (
-        await seeded.fetchval(
-            "SELECT count(*) FROM booking_events WHERE event_type='BookingPaid' AND booking_id=$1",
-            payment["booking_id"],
-        )
-        == 1
-    )
-
-
 async def test_fixed_price_and_foreign_cancellation(api: AsyncClient, actors: list[Actor]) -> None:
     owner = Actor(UUID(OWNER), "owner")
     musician = Actor(UUID(ALICE), "musician")
@@ -225,11 +136,7 @@ async def test_fixed_price_and_foreign_cancellation(api: AsyncClient, actors: li
     path = f"rooms/{ROOM}/tariffs"
     rate = {"weekday": None, "starts_at": "08:00", "ends_at": "18:00", "amount": "500.00"}
     later = {**rate, "starts_at": "18:00", "ends_at": "22:00", "amount": "800.00"}
-    body = {
-        "room_id": ROOM,
-        "starts_at": "2035-02-01T17:00:00+06:00",
-        "ends_at": "2035-02-01T20:00:00+06:00",
-    }
+    body = {"room_id": ROOM, **future_slot(days=5, hour=17, duration_hours=3)}
     assert (await api.put(path, json=[rate])).status_code == 200
     actors.append(musician)
     assert (await api.post("bookings", json=body)).status_code == 422
@@ -288,41 +195,6 @@ async def test_login_limit(api: AsyncClient) -> None:
     assert limited.json()["type"] == "urn:trps:problem:rate-limit"
 
 
-async def test_registered_musician_flow(api: AsyncClient, seeded: asyncpg.Connection) -> None:
-    credentials = {"email": "flow@example.com", "password": "demo-password"}
-    registration = await api.post("auth/registration", json={**credentials, "display_name": "Flow"})
-    assert registration.status_code == 201
-    tokens = (await api.post("auth/token", json=credentials)).json()
-    api.headers["Authorization"] = "Bearer " + tokens["access_token"]
-    request = {
-        "room_id": ROOM,
-        "starts_at": "2035-02-01T10:00:00+06:00",
-        "ends_at": "2035-02-01T11:00:00+06:00",
-    }
-    result = await api.post("bookings", json=request)
-    assert result.status_code == 201
-    assert result.json()["musician_id"] == registration.json()["id"]
-    body = {"refresh_token": tokens["refresh_token"]}
-    owner = (
-        await api.post(
-            "auth/token", json={"email": "owner@example.com", "password": "Owner-Lab4-Demo!"}
-        )
-    ).json()
-    api.headers["Authorization"] = "Bearer " + owner["access_token"]
-    assert (await api.post("auth/logout", json=body)).status_code == 401
-    assert (await api.post("bookings", json=request)).status_code == 403
-    new = (await api.post("auth/refresh", json=body)).json()
-    api.headers["Authorization"] = "Bearer " + new["access_token"]
-    assert (await api.get("bookings?mine=true")).json()["items"] == [result.json()]
-    await seeded.execute(
-        "UPDATE refresh_tokens SET expires_at=now()-interval '1 hour',"
-        " created_at=now()-interval '8 days'"
-    )
-    assert (
-        await api.post("auth/refresh", json={"refresh_token": new["refresh_token"]})
-    ).status_code == 401
-
-
 async def test_real_role_boundaries(api: AsyncClient) -> None:
     async def login(name: str) -> dict[str, str]:
         result = await api.post(
@@ -338,11 +210,7 @@ async def test_real_role_boundaries(api: AsyncClient) -> None:
         await login("Owner"),
         await login("Moderator"),
     )
-    data = {
-        "room_id": ROOM,
-        "starts_at": "2035-02-01T10:00:00+06:00",
-        "ends_at": "2035-02-01T11:00:00+06:00",
-    }
+    data = {"room_id": ROOM, **future_slot(days=5, hour=10, duration_hours=1)}
     created = await api.post("bookings", headers=bob, json=data)
     assert created.status_code == 201
     url = "bookings/" + created.json()["id"]

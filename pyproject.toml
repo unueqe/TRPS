@@ -23,10 +23,17 @@ build-backend = "uv_build"
 dev = [
     "httpx>=0.29.0",
     "jsonschema-rs>=0.67.0",
+    # mutmut 3.x changed the CLI (no --paths-to-mutate, no --CI, other ids).
+    # The commands in docs/testing/ and in CI are for 2.x: keep the upper bound.
+    "mutmut>=2.4,<3",
     "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
+    "pytest-randomly>=5.1.0",
+    "pytest-repeat>=0.9.4",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.17.7",
     "schemathesis>=4.36.5",
     "testcontainers>=4.16.0",
@@ -54,9 +61,20 @@ explicit_package_bases = true
 module = ["asyncpg.*", "testcontainers.*"]
 ignore_missing_imports = true
 
+[tool.mutmut]
+paths_to_mutate = "src/booking/domain/"
+runner = "sh scripts/mutmut_runner.sh"
+tests_dir = "tests/unit"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
+markers = [
+    "integration: требует PostgreSQL в контейнере",
+    "contract: проверяет соответствие описанию API",
+    "e2e: сквозной сценарий через API, сервисы и PostgreSQL",
+    "slow: дольше 1 секунды",
+]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"

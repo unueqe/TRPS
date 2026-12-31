@@ -1,11 +1,14 @@
 from uuid import uuid4
 
 import jwt
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from booking.api.dependencies import authenticate_request
 from booking.config import Settings
+
+pytestmark = pytest.mark.contract
 
 
 def test_new_route_requires_authentication(client: TestClient) -> None:

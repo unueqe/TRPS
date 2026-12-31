@@ -88,17 +88,21 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:8080/bookings 
 
 ### Тесты
 
-Для интеграционных тестов и тестов миграций нужен Docker: они поднимают
-один PostgreSQL в контейнере на прогон. Сценарий и HTTP-тесты работают
-на хранилище в памяти без базы данных.
+Тесты разделены по уровням: `tests/unit/` — быстрый прогон без базы,
+`tests/integration/` — PostgreSQL в контейнере, `tests/contract/` — контракт
+OpenAPI, `tests/e2e/` — сквозные сценарии через API и базу.
 
 ```bash
-uv run pytest tests/test_booking_service.py -q                  # сценарий без базы
-uv run pytest tests/test_postgres_booking_repository.py -q      # хранилище на PostgreSQL
-uv run pytest tests/test_migrations.py -q                       # миграции и откат
-uv run pytest                                                                  # весь набор
-uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81  # с покрытием
+uv run pytest tests/unit -q                    # быстрый прогон без базы
+uv run pytest tests/integration/test_postgres_booking_repository.py -q  # хранилище на PostgreSQL
+uv run pytest tests/integration/test_migrations.py -q       # миграции и откат
+uv run pytest tests/contract -q                # соответствие описанию API
+uv run pytest -q                               # весь набор (≤ 60 с, NFR-05)
+uv run pytest tests/unit --cov=src/booking --cov-branch --cov-fail-under=70
 ```
+
+Покрытие по ветвям замеряется на быстрых тестах. Стратегия, техники
+проектирования, метрики и журнал хрупких тестов — в [docs/testing/](docs/testing/).
 
 ### Проверки качества
 
@@ -108,7 +112,20 @@ uv run ruff check .
 uv run mypy src/ tests/
 ./scripts/check-boundaries.sh
 ./scripts/check-ubiquitous-language.sh
+uv export --frozen --no-hashes --no-emit-project --format requirements-txt -o requirements-audit.txt
+uv run pip-audit --strict -r requirements-audit.txt
 ```
+
+### Нагрузочная проверка NFR-01
+
+После запуска Compose и загрузки `seeds/*.sql`, затем `tests/load/seed.sql`:
+
+```bash
+docker run --rm -i --network host grafana/k6 run - < tests/load/smoke.js -e BASE_URL=http://localhost:8080
+docker run --rm -i --network host grafana/k6 run - < tests/load/saturation.js -e BASE_URL=http://localhost:8080
+```
+
+Условия и результаты замеров — в [docs/testing/metrics.md](docs/testing/metrics.md).
 
 ## Конфигурация
 

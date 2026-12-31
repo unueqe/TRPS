@@ -35,6 +35,8 @@ from booking.domain.models import (
 )
 from booking.services.reservations import Reservation, Reservations
 
+pytestmark = pytest.mark.integration
+
 ROOM_1 = RoomId("11111111-1111-1111-1111-111111111111")
 ROOM_2 = RoomId("11111111-1111-1111-1111-111111111112")
 MUSICIAN = MusicianId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1")
@@ -67,10 +69,12 @@ async def test_page_scope_and_equal_start_times(seeded: asyncpg.Connection) -> N
 
 
 async def test_concurrent_retry_and_expiration(pool: asyncpg.Pool) -> None:
-    for seed in sorted((Path(__file__).resolve().parents[1] / "seeds").glob("*.sql")):
+    for seed in sorted((Path(__file__).resolve().parents[2] / "seeds").glob("*.sql")):
         await pool.execute(seed.read_text(encoding="utf-8"))
     key = uuid4()
-    start = datetime(2035, 1, 1, 6, tzinfo=UTC)
+    start = (datetime.now(UTC) + timedelta(days=30)).replace(
+        hour=6, minute=0, second=0, microsecond=0
+    )
 
     async def create(at: datetime) -> Reservation:
         request = BookingRequest(ROOM_1, MUSICIAN, TimeRange(at, at + timedelta(hours=1)))

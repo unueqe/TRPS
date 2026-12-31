@@ -4,11 +4,11 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from booking.domain.errors import MusicianNotFound, RoomNotFound
+from tests.support import future_slot
 
 PAYLOAD = {
     "room_id": "11111111-1111-1111-1111-111111111111",
-    "starts_at": "2030-10-14T09:00:00+06:00",
-    "ends_at": "2030-10-14T12:00:00+06:00",
+    **future_slot(days=5, hour=9, duration_hours=3),
 }
 
 

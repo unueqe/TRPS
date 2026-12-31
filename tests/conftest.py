@@ -1,5 +1,6 @@
 import secrets
 from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import time
 from decimal import Decimal
 from pathlib import Path
@@ -10,14 +11,16 @@ import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from testcontainers.community.postgres import PostgresContainer
 
 from booking.adapters.in_memory_repository import InMemoryBookingRepository
 from booking.adapters.logging_notifier import LoggingNotifier
 from booking.adapters.system_clock import SystemClock, UuidIdGenerator
-from booking.api.dependencies import authenticate_request, get_booking_service
+from booking.api.dependencies import authenticate_request, get_booking_service, get_unit_of_work
 from booking.app import create_app
 from booking.config import Settings
 from booking.domain.models import Actor, Booking, BookingId, MusicianId, RoomId
@@ -93,6 +96,7 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
         policy_for=policy_for,
     )
     reservations = Reservations(service, repository, _Details())
+    app.state.repository = repository
     app.dependency_overrides[get_booking_service] = lambda: reservations
     app.dependency_overrides[authenticate_request] = lambda: Actor(
         UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"), "musician"
@@ -151,3 +155,36 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.delenv(name.upper(), raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("JWT_SECRET", secrets.token_hex(32))
+
+
+@pytest.fixture
+def actors(test_app: FastAPI) -> list[Actor]:
+    identities: list[Actor] = []
+
+    async def actor(request: Request) -> Actor | None:
+        return identities[-1] if identities else None
+
+    test_app.dependency_overrides[authenticate_request] = actor
+    return identities
+
+
+@pytest.fixture
+def test_app(settings: Settings, seeded: asyncpg.Connection) -> FastAPI:
+    class TestTransaction:
+        @asynccontextmanager
+        async def begin(self) -> AsyncIterator[asyncpg.Connection]:
+            async with seeded.transaction():
+                yield seeded
+
+    app = create_app(settings)
+    app.dependency_overrides[get_unit_of_work] = TestTransaction
+
+    return app
+
+
+@pytest_asyncio.fixture
+async def api(test_app: FastAPI) -> AsyncIterator[AsyncClient]:
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app), base_url="http://test/v1/"
+    ) as client:
+        yield client

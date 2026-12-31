@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+# The UUID in the executable HTTP example is an Idempotency-Key, not a secret.
+# Keep the exception scoped to that single documentation file.
+[allowlist]
+description = "Idempotency-Key UUID in the HTTP example is not a credential"
+paths = [
+  '''(^|/)docs/api/examples/create-booking\.http$''',
+]

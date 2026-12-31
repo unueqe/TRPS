@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pytest
 import yaml  # type: ignore[import-untyped]
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,7 +12,9 @@ from jsonschema_rs import Draft202012Validator
 
 from booking.api.dependencies import authenticate_request
 
-SPEC = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
+pytestmark = pytest.mark.contract
+
+SPEC = Path(__file__).resolve().parents[2] / "docs/api/openapi.yaml"
 
 
 SPECIFICATION = yaml.safe_load(SPEC.read_text(encoding="utf-8"))

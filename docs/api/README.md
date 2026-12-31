@@ -5,7 +5,7 @@
 управляют точками, залами и тарифами, а модераторы проверяют публикации.
 
 **Описание первично.** Если обработчик расходится с согласованным контрактом,
-исправляем реализацию. [Тесты контракта](../../tests/test_openapi_contract.py)
+исправляем реализацию. [Тесты контракта](../../tests/contract/test_openapi_contract.py)
 сверяют пути, методы и идентификаторы операций в обе стороны.
 
 ## Как читать
@@ -169,7 +169,7 @@ JWT передаётся в `Authorization: Bearer …`. Публичные оп
 Для временной базы нужен Docker.
 
 ```bash
-uv run pytest tests/test_openapi_contract.py tests/test_postgres_api.py
+uv run pytest tests/contract/test_openapi_contract.py tests/integration/test_postgres_api.py
 ```
 
 ### Schemathesis

@@ -79,7 +79,7 @@ def test_documentation(settings: Settings, environment: Environment, expected: i
 
 
 def test_cors_methods_match_contract(client: TestClient) -> None:
-    spec = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
+    spec = Path(__file__).resolve().parents[2] / "docs/api/openapi.yaml"
     paths = yaml.safe_load(spec.read_text(encoding="utf-8"))["paths"]
     verbs = {
         method.upper()

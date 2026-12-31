@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 
 from booking.api.dependencies import authenticate_request
 from booking.domain.models import Actor
+from tests.support import future_day, future_slot
 
 PAYLOAD = {
     "room_id": "11111111-1111-1111-1111-111111111111",
-    "starts_at": "2030-10-14T09:00:00+06:00",
-    "ends_at": "2030-10-14T12:00:00+06:00",
+    **future_slot(days=5, hour=9, duration_hours=3),
 }
 
 
@@ -47,8 +47,7 @@ def test_retry_and_rate_change(client: TestClient) -> None:
     headers = {"Idempotency-Key": str(uuid4())}
     payload = {
         **PAYLOAD,
-        "starts_at": "2030-10-14T17:00:00+06:00",
-        "ends_at": "2030-10-14T20:00:00+06:00",
+        **future_slot(days=5, hour=17, duration_hours=3),
     }
     first = client.post("/v1/bookings", json=payload, headers=headers)
     assert first.status_code == 201
@@ -89,20 +88,28 @@ def test_overlapping_booking_is_rejected(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    ("starts_at", "ends_at", "reason"),
+    ("start", "end", "reason"),
     [
-        ("2030-10-14T12:00:00+06:00", "2030-10-14T09:00:00+06:00", "end-before-start"),
-        ("2030-10-14T09:00:00+06:00", "2030-10-14T09:00:00+06:00", "zero-length"),
-        ("2030-10-14T06:00:00+06:00", "2030-10-14T09:00:00+06:00", "before-opening"),
-        ("2030-10-14T20:00:00+06:00", "2030-10-14T23:00:00+06:00", "after-closing"),
-        ("2030-10-14T09:00:00+06:00", "2030-10-14T21:00:00+06:00", "too-long"),
+        ((12, 0), (9, 0), "end-before-start"),
+        ((9, 0), (9, 0), "zero-length"),
+        ((6, 0), (9, 0), "before-opening"),
+        ((20, 0), (23, 0), "after-closing"),
+        ((9, 0), (21, 0), "too-long"),
     ],
     ids=lambda value: value if isinstance(value, str) else "",
 )
 def test_invalid_interval_is_rejected(
-    client: TestClient, starts_at: str, ends_at: str, reason: str
+    client: TestClient,
+    start: tuple[int, int],
+    end: tuple[int, int],
+    reason: str,
 ) -> None:
-    payload = {**PAYLOAD, "starts_at": starts_at, "ends_at": ends_at}
+    day = future_day()
+
+    def at(hour: int, minute: int) -> str:
+        return f"{day}T{hour:02d}:{minute:02d}:00+06:00"
+
+    payload = {**PAYLOAD, "starts_at": at(*start), "ends_at": at(*end)}
     response = client.post("/v1/bookings", json=payload)
     assert response.status_code == 422, reason
 
