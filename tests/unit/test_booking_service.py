@@ -40,52 +40,58 @@ def service() -> tuple[BookingService, SpyNotifier]:
     )
 
 
-def test_booking_gets_a_generated_id(service: tuple[BookingService, SpyNotifier]) -> None:
+async def test_booking_gets_a_generated_id(service: tuple[BookingService, SpyNotifier]) -> None:
     booking_service, _ = service
-    booking = booking_service.create(_request())
+    booking = await booking_service.create(_request())
     assert booking.id == "b-1"
 
 
-def test_second_booking_on_the_same_room_is_rejected(
+async def test_second_booking_on_the_same_room_is_rejected(
     service: tuple[BookingService, SpyNotifier],
 ) -> None:
     booking_service, _ = service
-    booking_service.create(_request(start_hour=9, hours=3))
+    await booking_service.create(_request(start_hour=9, hours=3))
     with pytest.raises(RoomAlreadyBooked):
-        booking_service.create(_request(start_hour=10, hours=1))
+        await booking_service.create(_request(start_hour=10, hours=1))
 
 
-def test_touching_intervals_do_not_conflict(service: tuple[BookingService, SpyNotifier]) -> None:
+async def test_touching_intervals_do_not_conflict(
+    service: tuple[BookingService, SpyNotifier],
+) -> None:
     """Half-open semantics: 9:00-12:00 and 12:00-14:00 coexist."""
     booking_service, _ = service
-    booking_service.create(_request(start_hour=9, hours=3))
-    booking = booking_service.create(_request(start_hour=12, hours=2))
+    await booking_service.create(_request(start_hour=9, hours=3))
+    booking = await booking_service.create(_request(start_hour=12, hours=2))
     assert booking.id == "b-2"
 
 
-def test_other_room_is_free_at_the_same_time(service: tuple[BookingService, SpyNotifier]) -> None:
+async def test_other_room_is_free_at_the_same_time(
+    service: tuple[BookingService, SpyNotifier],
+) -> None:
     booking_service, _ = service
-    booking_service.create(_request(room="standard-1"))
-    booking = booking_service.create(_request(room="standard-2"))
+    await booking_service.create(_request(room="standard-1"))
+    booking = await booking_service.create(_request(room="standard-2"))
     assert booking.room_id == "standard-2"
 
 
-def test_musician_is_notified(service: tuple[BookingService, SpyNotifier]) -> None:
+async def test_musician_is_notified(service: tuple[BookingService, SpyNotifier]) -> None:
     """Spy in use: the outgoing action is the requirement itself."""
     booking_service, notifier = service
-    booking = booking_service.create(_request())
+    booking = await booking_service.create(_request())
     assert notifier.notified == [(booking.musician_id, booking.id)]
 
 
-def test_rejected_booking_does_not_notify(service: tuple[BookingService, SpyNotifier]) -> None:
+async def test_rejected_booking_does_not_notify(
+    service: tuple[BookingService, SpyNotifier],
+) -> None:
     booking_service, notifier = service
-    booking_service.create(_request(start_hour=9, hours=3))
+    await booking_service.create(_request(start_hour=9, hours=3))
     with pytest.raises(RoomAlreadyBooked):
-        booking_service.create(_request(start_hour=10, hours=1))
+        await booking_service.create(_request(start_hour=10, hours=1))
     assert len(notifier.notified) == 1
 
 
-def test_booking_starting_a_minute_ago_is_rejected() -> None:
+async def test_booking_starting_a_minute_ago_is_rejected() -> None:
     """Boundary case: impossible to test before the clock became a seam."""
     notifier = SpyNotifier()
     booking_service = BookingService(
@@ -96,7 +102,7 @@ def test_booking_starting_a_minute_ago_is_rejected() -> None:
         policy_for=policy_for,
     )
     with pytest.raises(InvalidPeriod):
-        booking_service.create(_request(start_hour=9, hours=2))
+        await booking_service.create(_request(start_hour=9, hours=2))
 
 
 @pytest.mark.parametrize(
@@ -104,7 +110,7 @@ def test_booking_starting_a_minute_ago_is_rejected() -> None:
     [(4, None), (5, BookingTooLong)],
     ids=["at-limit", "above-limit"],
 )
-def test_duration_limit_boundary(
+async def test_duration_limit_boundary(
     service: tuple[BookingService, SpyNotifier],
     hours: int,
     expected: type[Exception] | None,
@@ -112,10 +118,11 @@ def test_duration_limit_boundary(
     booking_service, _ = service
     request = _request(start_hour=9, hours=hours)
     if expected is None:
-        assert booking_service.create(request).id == "b-1"
+        booking = await booking_service.create(request)
+        assert booking.id == "b-1"
     else:
         with pytest.raises(expected):
-            booking_service.create(request)
+            await booking_service.create(request)
 
 
 def test_policy_for_returns_default_policy() -> None:

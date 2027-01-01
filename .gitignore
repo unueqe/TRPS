@@ -36,3 +36,5 @@ htmlcov/
 # Логи и временные файлы
 *.log
 tmp/
+.mutmut-cache
+requirements-audit.txt

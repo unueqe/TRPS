@@ -6,6 +6,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '0 2 * * *'
 
 
 jobs:
@@ -157,14 +159,172 @@ jobs:
       - name: Type check
         run: uv run mypy src/ tests/
 
-      - name: Tests
-        run: uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81
+      - name: Scenario tests on in-memory storage
+        run: uv run pytest tests/unit --cov=src/booking --cov-append -q
+
+      - name: Migrations apply, roll back and apply again
+        run: uv run pytest tests/integration/test_migrations.py --cov=src/booking --cov-append -q
+
+      - name: Integration tests against a real PostgreSQL
+        run: >-
+          uv run pytest
+          tests/integration/test_postgres_booking_repository.py
+          tests/integration/test_postgres_api.py
+          --cov=src/booking --cov-append --cov-report=term-missing --cov-fail-under=81 -q
+
+      - name: No string concatenation in SQL
+        run: |
+          if grep -rnE '(f"""|f".*SELECT|\+ *"[^"]*WHERE)' src/booking/adapters/; then
+            echo "Query data is passed only as parameters"
+            exit 1
+          fi
+
+      - name: Domain layer still independent of the driver
+        run: |
+          if grep -rn "asyncpg" src/booking/domain src/booking/services; then
+            echo "The database driver must not reach the domain logic"
+            exit 1
+          fi
 
       - name: Boundary check
         run: bash ./scripts/check-boundaries.sh
 
       - name: Ubiquitous language check
         run: bash ./scripts/check-ubiquitous-language.sh
+
+  contract:
+    name: API contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Specification is valid OpenAPI
+        run: npx --yes @redocly/cli@2 lint docs/api/openapi.yaml
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --frozen
+
+      - name: Specification matches the implementation
+        run: uv run pytest tests/contract/test_openapi_contract.py -q
+
+      - name: Responses conform to the schemas
+        run: uv run python scripts/check_contract.py --max-examples 30
+
+      - name: API scenario conforms to the contract
+        run: uv run python scripts/check_contract.py --scenario
+
+      - name: Authorisation and security tests
+        run: >-
+          uv run pytest
+          tests/contract/test_authorisation.py
+          tests/unit/test_security.py
+          tests/unit/test_security_headers.py -q
+
+  quality:
+    name: Quality gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --frozen
+
+      # Threshold 3: lint and types.
+      - name: Format, lint, types
+        run: |
+          uv run ruff format --check .
+          uv run ruff check .
+          uv run mypy src/ tests/
+
+      # Threshold 1: branch coverage on the fast tests only.
+      - name: Fast tests and branch coverage
+        run: |
+          uv run pytest tests/unit \
+            --cov=src/booking --cov-branch \
+            --cov-report=term-missing --cov-fail-under=70
+
+      # Avoid counting an image download in the NFR-05 test-run timer.
+      - name: Pre-pull PostgreSQL image
+        run: docker pull postgres:17-alpine
+
+      # Thresholds 2 and 4: all tests green, run time within NFR-05.
+      - name: Run time within NFR-05
+        run: |
+          start=$(date +%s)
+          uv run pytest -q
+          elapsed=$(( $(date +%s) - start ))
+          echo "Run time: ${elapsed} s"
+          if [ "$elapsed" -gt 60 ]; then
+            echo "NFR-05 violated: the run must not exceed 60 s"
+            exit 1
+          fi
+
+      # Threshold 5: known vulnerabilities in dependencies.
+      # The local project itself is not published on PyPI, so audit the
+      # exported locked requirements without it.
+      - name: Dependency vulnerabilities
+        run: |
+          uv export --frozen --no-hashes --no-emit-project \
+            --format requirements-txt -o requirements-audit.txt
+          uv run pip-audit --strict -r requirements-audit.txt
+
+      # Threshold 6: secrets in the whole history.
+      - name: Secrets in the whole history
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Rule check 1 (beyond thresholds): every Must requirement has a check.
+      - name: Must requirements are all verified
+        run: |
+          missing=$(grep -E '^\|' docs/traceability.md | grep 'Must' \
+            | awk -F'|' '$8 ~ /^[[:space:]]*(—|-)?[[:space:]]*$/ {print $2}')
+          if [ -n "$missing" ]; then
+            echo "Must requirements without a check:"
+            echo "$missing"
+            exit 1
+          fi
+
+      # Rule check 2 (beyond thresholds): tests pass in random order.
+      - name: Flaky check — random order
+        run: uv run pytest tests/unit -p randomly --count=3 -q
+
+  # Threshold 8: mutation score, on schedule (tens of minutes).
+  mutation:
+    name: Mutation score
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || contains(github.event.head_commit.message, '[mutation]')
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --frozen
+
+      - name: Mutation testing of the domain layer
+        run: |
+          # mutmut 2.x syntax, pinned in pyproject.toml (>=2.4,<3).
+          uv run mutmut run --paths-to-mutate src/booking/domain/ --CI || true
+          uv run mutmut results
+          uv run python scripts/mutation_score.py --minimum 70
 
   image:
     name: Docker image builds
@@ -177,11 +337,23 @@ jobs:
 
       - name: Container answers /health
         run: |
-          docker run -d --name probe \
-            -e DATABASE_URL=postgresql://b:b@localhost:5432/b \
+          set -euo pipefail
+          docker network create booking-ci
+          docker run -d --name db --network booking-ci \
+            -e POSTGRES_USER=b -e POSTGRES_PASSWORD=b -e POSTGRES_DB=b \
+            postgres:17-alpine
+          trap 'docker rm -f probe db >/dev/null 2>&1 || true; docker network rm booking-ci >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if docker exec db pg_isready -U b -d b >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker run -d --name probe --network booking-ci \
+            -e DATABASE_URL=postgresql://b:b@db:5432/b \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
             -p 8080:8080 booking:ci
           for i in $(seq 1 20); do
             curl -fsS http://localhost:8080/health && break || sleep 1
           done
           curl -fsS http://localhost:8080/health
-          docker rm -f probe

@@ -1,0 +1,1369 @@
+openapi: "3.1.0"
+info:
+  title: "API сервиса бронирования репетиционных точек"
+  version: "1.0.0"
+  description: |
+    Музыканты и коллективы могут найти репетиционную точку, сравнить оборудование
+    залов, выбрать свободное время, забронировать и оплатить репетицию.
+    Если планы изменились, музыкант может отменить бронь за 24 часа до начала или раньше.
+
+    Владельцы точек добавляют залы, устанавливают почасовые тарифы и следят
+    за загрузкой по календарю броней. Модераторы проверяют точки перед публикацией.
+
+    **Как начать.** Каталог и свободные интервалы доступны без регистрации.
+    Для бронирования получите маркер через `POST /v1/auth/token` и передайте его
+    в заголовке `Authorization: Bearer <access_token>`. При ответе `401` обновите
+    сессию или войдите заново. В примерах замените учебные маркеры и даты.
+  license:
+    name: "MIT"
+    identifier: "MIT"
+servers:
+  -
+    url: "{baseUrl}"
+    description: "Адрес сервиса без префикса версии"
+    variables:
+      baseUrl:
+        default: "http://localhost:8080"
+        description: "Базовый адрес среды разработки или стенда"
+tags:
+  -
+    name: "Auth"
+    description: "Учётные записи и сессии"
+  -
+    name: "Venues"
+    description: "Репетиционные точки"
+  -
+    name: "Rooms"
+    description: "Залы, тарифы и занятость"
+  -
+    name: "Bookings"
+    description: "Бронирование и отмена"
+  -
+    name: "Payments"
+    description: "Расчёты со шлюзом"
+  -
+    name: "Moderation"
+    description: "Публикация точек"
+security:
+  -
+    bearerAuth: []
+paths:
+
+  /v1/auth/registration:
+    post:
+      tags: ["Auth"]
+      operationId: "register"
+      summary: "Регистрация музыканта"
+      description: "Роль назначает сервер. Повторный email даёт 409."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Registration'}
+            example:
+              email: "alice@example.com"
+              password: "<учебный пароль>"
+              display_name: "Alice"
+      responses:
+        '201':
+          description: "Регистрация музыканта — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Location:
+              description: "Адрес созданного ресурса."
+              schema:
+                type: "string"
+                format: "uri-reference"
+              example: "/v1/users/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+              example:
+                id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+                email: "alice@example.com"
+                display_name: "Alice"
+                role: "musician"
+        '409': {$ref: '#/components/responses/duplicate'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/auth/token:
+    post:
+      tags: ["Auth"]
+      operationId: "issueTokens"
+      summary: "Вход"
+      description: "JWT доступа действует 15 минут, непрозрачный обновляющий маркер — 7 дней. При 429 дождитесь срока Retry-After."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Credentials'}
+            example:
+              email: "alice@example.com"
+              password: "<учебный пароль>"
+      responses:
+        '200':
+          description: "Вход — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Tokens'}
+              example:
+                access_token: "<access-jwt>"
+                refresh_token: "<opaque-refresh-token>"
+                token_type: "Bearer"
+                expires_in: 900
+        '401': {$ref: '#/components/responses/credentials'}
+        '422': {$ref: '#/components/responses/validation'}
+        '429': {$ref: '#/components/responses/rate-limit'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/auth/refresh:
+    post:
+      tags: ["Auth"]
+      operationId: "refreshTokens"
+      summary: "Обновление сессии"
+      description: "Передайте обновляющий маркер без JWT. При 401 требуется повторный вход."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Refresh'}
+            example:
+              refresh_token: "<opaque-refresh-token>"
+      responses:
+        '200':
+          description: "Обновление сессии — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Tokens'}
+              example:
+                access_token: "<access-jwt>"
+                refresh_token: "<opaque-refresh-token>"
+                token_type: "Bearer"
+                expires_in: 900
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/auth/logout:
+    post:
+      tags: ["Auth"]
+      operationId: "logout"
+      summary: "Завершение сессии"
+      description: "Передайте JWT и обновляющий маркер той же учётной записи. Хеш удаляется. JWT действует до истечения срока. Ответ 204 без тела."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Refresh'}
+            example:
+              refresh_token: "<opaque-refresh-token>"
+      responses:
+        '204':
+          description: "Завершение сессии — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/venues:
+    get:
+      tags: ["Venues"]
+      operationId: "listVenues"
+      summary: "Поиск точек"
+      description: "Только одобренные точки. Если совпадений нет, items пуст. Для следующей страницы увеличьте page на 1, пока has_more равен true."
+      security: []
+      parameters:
+        -
+          name: "query"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 255
+          example: "Ленина"
+        -
+          name: "page"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 1
+            default: 1
+          example: 1
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: "Поиск точек — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VenuePage'}
+              example:
+                items:
+                  -
+                    id: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+                    name: "Студия на Ленина"
+                    address: "г. Омск, ул. Ленина, 1"
+                    status: "approved"
+                page: 1
+                limit: 20
+                has_more: false
+        '400': {$ref: '#/components/responses/bad-query'}
+        '500': {$ref: '#/components/responses/internal'}
+    post:
+      tags: ["Venues"]
+      operationId: "createVenue"
+      summary: "Создание точки"
+      description: "Владелец определяется по JWT. Точка поступает на модерацию. Адрес должен быть уникальным."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VenueInput'}
+            example:
+              name: "Студия на Ленина"
+              address: "г. Омск, ул. Ленина, 1"
+      responses:
+        '201':
+          description: "Создание точки — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Location:
+              description: "Адрес созданного ресурса."
+              schema:
+                type: "string"
+                format: "uri-reference"
+              example: "/v1/venues/dddddddd-dddd-dddd-dddd-ddddddddddd1"
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Venue'}
+              example:
+                id: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+                name: "Студия на Ленина"
+                address: "г. Омск, ул. Ленина, 1"
+                status: "pending"
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '409': {$ref: '#/components/responses/duplicate'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/venues/{id}:
+    put:
+      tags: ["Venues"]
+      operationId: "updateVenue"
+      summary: "Изменение точки"
+      description: "Только владелец этой точки. После изменения точка снова ожидает модерации. Адрес другой точки даёт 409."
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VenueInput'}
+            example:
+              name: "Студия на Ленина"
+              address: "г. Омск, ул. Ленина, 1"
+      responses:
+        '200':
+          description: "Изменение точки — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Venue'}
+              example:
+                id: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+                name: "Студия на Ленина"
+                address: "г. Омск, ул. Ленина, 1"
+                status: "approved"
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '409': {$ref: '#/components/responses/duplicate'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/venues/{id}/rooms:
+    post:
+      tags: ["Rooms"]
+      operationId: "createRoom"
+      summary: "Создание зала"
+      description: "Владелец точки добавляет зал с уникальным в пределах точки названием."
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RoomInput'}
+            example:
+              name: "Зал 1"
+              equipment: "барабаны, усилитель, микрофоны"
+      responses:
+        '201':
+          description: "Создание зала — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Location:
+              description: "Адрес созданного ресурса."
+              schema:
+                type: "string"
+                format: "uri-reference"
+              example: "/v1/rooms/11111111-1111-1111-1111-111111111111"
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Room'}
+              example:
+                id: "11111111-1111-1111-1111-111111111111"
+                venue_id: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+                name: "Зал 1"
+                equipment: "барабаны, усилитель, микрофоны"
+                is_active: true
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '409': {$ref: '#/components/responses/duplicate'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/rooms:
+    get:
+      tags: ["Rooms"]
+      operationId: "listRooms"
+      summary: "Список залов"
+      description: "Активные залы одобренной точки. Скрытая или неизвестная точка даёт 404."
+      security: []
+      parameters:
+        -
+          name: "venue_id"
+          in: "query"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+      responses:
+        '200':
+          description: "Список залов — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items: {$ref: '#/components/schemas/Room'}
+              example:
+                -
+                  id: "11111111-1111-1111-1111-111111111111"
+                  venue_id: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+                  name: "Зал 1"
+                  equipment: "барабаны, усилитель, микрофоны"
+                  is_active: true
+        '404': {$ref: '#/components/responses/missing'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/rooms/{id}/tariffs:
+    put:
+      tags: ["Rooms"]
+      operationId: "replaceTariffs"
+      summary: "Замена тарифов зала"
+      description: "Владелец заменяет весь набор почасовых ставок. Время местное. Начало раньше окончания. Пересекающиеся ставки для одного дня дают 422. Цена созданных броней сохраняется."
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "11111111-1111-1111-1111-111111111111"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Tariffs'}
+            example:
+              -
+                weekday: null
+                starts_at: "08:00"
+                ends_at: "22:00"
+                amount: "1000.00"
+      responses:
+        '200':
+          description: "Замена тарифов зала — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Tariffs'}
+              example:
+                -
+                  weekday: null
+                  starts_at: "08:00"
+                  ends_at: "22:00"
+                  amount: "1000.00"
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/rooms/{id}/slots:
+    get:
+      tags: ["Rooms"]
+      operationId: "listSlots"
+      summary: "Свободное время зала"
+      description: "Дата в местном времени точки. Занятость вычисляется по броням created и paid. Данные музыкантов не выдаются."
+      security: []
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "11111111-1111-1111-1111-111111111111"
+        -
+          name: "date"
+          in: "query"
+          required: true
+          schema:
+            type: "string"
+            format: "date"
+          example: "2027-01-15"
+      responses:
+        '200':
+          description: "Свободное время зала — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items: {$ref: '#/components/schemas/Slot'}
+              example:
+                -
+                  starts_at: "2027-01-15T12:00:00+06:00"
+                  ends_at: "2027-01-15T14:00:00+06:00"
+                  available: true
+        '404': {$ref: '#/components/responses/missing'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/bookings:
+    post:
+      tags: ["Bookings"]
+      operationId: "createBooking"
+      summary: "Создание брони"
+      description: "Музыкант определяется по JWT. Интервал [starts_at, ends_at) в будущем, от 30 минут до 4 часов в пределах 08:00–22:00. Цена фиксируется по времени в каждом тарифе. Пробел в тарифах даёт 422. Повтор с тем же ключом и телом у того же музыканта в течение 24 часов даёт 200, с другим телом — 422. Без ключа пересечение даёт 409."
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BookingInput'}
+            example:
+              room_id: "11111111-1111-1111-1111-111111111111"
+              starts_at: "2027-01-15T12:00:00+06:00"
+              ends_at: "2027-01-15T14:00:00+06:00"
+      responses:
+        '200':
+          description: "Повторная доставка. Возвращается исходная бронь."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Booking'}
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440000"
+                room_id: "11111111-1111-1111-1111-111111111111"
+                starts_at: "2027-01-15T12:00:00+06:00"
+                ends_at: "2027-01-15T14:00:00+06:00"
+                musician_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+                status: "created"
+                amount: "2000.00"
+                room_name: "Зал 1"
+                contact_info: "+7 900 000-00-00"
+        '201':
+          description: "Создание брони — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Location:
+              description: "Адрес созданного ресурса."
+              schema:
+                type: "string"
+                format: "uri-reference"
+              example: "/v1/bookings/550e8400-e29b-41d4-a716-446655440000"
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Booking'}
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440000"
+                room_id: "11111111-1111-1111-1111-111111111111"
+                starts_at: "2027-01-15T12:00:00+06:00"
+                ends_at: "2027-01-15T14:00:00+06:00"
+                musician_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+                status: "created"
+                amount: "2000.00"
+                room_name: "Зал 1"
+                contact_info: "+7 900 000-00-00"
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '409': {$ref: '#/components/responses/room-already-booked'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+    get:
+      tags: ["Bookings"]
+      operationId: "listBookings"
+      summary: "Брони музыканта или календарь владельца"
+      description: "Укажите ровно один фильтр. Музыкант использует mine=true, владелец — venue_id своей точки. Порядок по starts_at и id. Передайте next_cursor как cursor с тем же фильтром. null означает последнюю страницу."
+      parameters:
+        -
+          name: "mine"
+          in: "query"
+          required: false
+          schema:
+            type: "boolean"
+            const: true
+          example: true
+        -
+          name: "venue_id"
+          in: "query"
+          description: "Для календаря владельца вместо mine. Например, dddddddd-dddd-dddd-dddd-ddddddddddd1."
+          schema: {$ref: '#/components/schemas/Id'}
+        - {$ref: '#/components/parameters/Limit'}
+        -
+          name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 1024
+            pattern: "\\S"
+          description: "Пропустите для первой страницы."
+      responses:
+        '200':
+          description: "Брони музыканта или календарь владельца — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookingPage'}
+              example:
+                items:
+                  -
+                    id: "550e8400-e29b-41d4-a716-446655440000"
+                    room_id: "11111111-1111-1111-1111-111111111111"
+                    starts_at: "2027-01-15T12:00:00+06:00"
+                    ends_at: "2027-01-15T14:00:00+06:00"
+                    musician_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+                    status: "created"
+                    amount: "2000.00"
+                    room_name: "Зал 1"
+                    contact_info: "+7 900 000-00-00"
+                next_cursor: null
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/bookings/{id}:
+    get:
+      tags: ["Bookings"]
+      operationId: "getBooking"
+      summary: "Чтение брони"
+      description: "Музыкант получает свою бронь. Чужая и отсутствующая бронь дают одинаковый ответ 404."
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: "Чтение брони — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Booking'}
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440000"
+                room_id: "11111111-1111-1111-1111-111111111111"
+                starts_at: "2027-01-15T12:00:00+06:00"
+                ends_at: "2027-01-15T14:00:00+06:00"
+                musician_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+                status: "created"
+                amount: "2000.00"
+                room_name: "Зал 1"
+                contact_info: "+7 900 000-00-00"
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/bookings/{id}/cancellation:
+    post:
+      tags: ["Bookings"]
+      operationId: "cancelBooking"
+      summary: "Отмена или снятие брони"
+      description: "Музыкант отменяет свою бронь без тела минимум за 24 часа до начала. Ровно 24 часа допустимы. Позже — 409. Владелец точки обязательно передаёт reason и получает статус withdrawn без ограничения в 24 часа. Повторная отмена даёт 409."
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "550e8400-e29b-41d4-a716-446655440000"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Cancellation'}
+            example:
+              reason: "Ремонт зала"
+      responses:
+        '200':
+          description: "Отмена или снятие брони — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Booking'}
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440000"
+                room_id: "11111111-1111-1111-1111-111111111111"
+                starts_at: "2027-01-15T12:00:00+06:00"
+                ends_at: "2027-01-15T14:00:00+06:00"
+                musician_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+                status: "withdrawn"
+                amount: "2000.00"
+                room_name: "Зал 1"
+                contact_info: "+7 900 000-00-00"
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '409': {$ref: '#/components/responses/state-conflict'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/bookings/{id}/payment:
+    post:
+      tags: ["Payments"]
+      operationId: "startPayment"
+      summary: "Оплата брони"
+      description: "Только создатель брони. Запрос без тела. Сумма берётся из брони. При таймауте бронь остаётся created, запрос можно повторить без повторного списания. Оплату подтверждает вебхук. Повтор после оплаты даёт 409."
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: "Оплата брони — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+              example:
+                booking_id: "550e8400-e29b-41d4-a716-446655440000"
+                transaction_id: "demo-173"
+                amount: "2000.00"
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '409': {$ref: '#/components/responses/state-conflict'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/webhooks/payment:
+    post:
+      tags: ["Payments"]
+      operationId: "confirmPayment"
+      summary: "Подтверждение оплаты шлюзом"
+      description: "Шлюз подписывает исходное тело запроса. Ошибка подписи или расхождение суммы даёт 400. Для оплаченной или отменённой брони возвращается 409 без изменения состояния."
+      security:
+        -
+          gatewaySignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Payment'}
+            example:
+              booking_id: "550e8400-e29b-41d4-a716-446655440000"
+              transaction_id: "demo-173"
+              amount: "2000.00"
+      responses:
+        '200':
+          description: "Подтверждение оплаты шлюзом — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema:
+                type: "object"
+                additionalProperties: false
+                required: ["booking_id","status"]
+                properties:
+                  booking_id: {$ref: '#/components/schemas/Id'}
+                  status:
+                    type: "string"
+                    enum: ["paid"]
+              example:
+                booking_id: "550e8400-e29b-41d4-a716-446655440000"
+                status: "paid"
+        '400': {$ref: '#/components/responses/bad-webhook'}
+        '409': {$ref: '#/components/responses/state-conflict'}
+        '500': {$ref: '#/components/responses/internal'}
+
+  /v1/venues/{id}/moderation:
+    post:
+      tags: ["Moderation"]
+      operationId: "moderateVenue"
+      summary: "Модерация точки"
+      description: "Только модератор. При отказе обязательна непустая причина. Одобренная точка видна в каталоге. Повторное решение даёт 409."
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Moderation'}
+            example:
+              decision: "rejected"
+              reason: "Уточните адрес"
+      responses:
+        '200':
+          description: "Модерация точки — успешно."
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Venue'}
+              example:
+                id: "dddddddd-dddd-dddd-dddd-ddddddddddd1"
+                name: "Студия на Ленина"
+                address: "г. Омск, ул. Ленина, 1"
+                status: "rejected"
+        '401': {$ref: '#/components/responses/unauthorized'}
+        '403': {$ref: '#/components/responses/forbidden'}
+        '404': {$ref: '#/components/responses/missing'}
+        '409': {$ref: '#/components/responses/state-conflict'}
+        '422': {$ref: '#/components/responses/validation'}
+        '500': {$ref: '#/components/responses/internal'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+      description: "JWT с typ=access. Обновляющий маркер здесь недопустим."
+    gatewaySignature:
+      type: "apiKey"
+      in: "header"
+      name: "X-Payment-Signature"
+      description: "HMAC-SHA256 от исходных байтов тела с общим секретом шлюза. Передайте 64 шестнадцатеричные цифры в нижнем регистре без префикса."
+  parameters:
+
+    Limit:
+      name: "limit"
+      in: "query"
+      required: false
+      schema:
+        type: "integer"
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+
+    IdempotencyKey:
+      name: "Idempotency-Key"
+      in: "header"
+      description: "Новый UUID для каждой новой попытки создания. При повторной доставке сохраните исходный ключ."
+      schema: {$ref: '#/components/schemas/Id'}
+      example: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+  headers:
+
+    RequestId:
+      description: "Идентификатор запроса в журнале."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 255
+        pattern: "\\S"
+      example: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+
+    RetryAfter:
+      description: "Секунды до следующей попытки."
+      schema:
+        type: "integer"
+        minimum: 1
+      example: 60
+  schemas:
+
+    Id:
+      type: "string"
+      format: "uuid"
+
+    Money:
+      type: "string"
+      description: "Положительная сумма в рублях, две цифры после точки."
+      pattern: "^(?!0\\.00$)(0|[1-9][0-9]{0,7})\\.[0-9]{2}$"
+
+    Registration:
+      type: "object"
+      additionalProperties: false
+      required: ["email","display_name","password"]
+      properties:
+        email:
+          type: "string"
+          format: "email"
+          maxLength: 254
+        display_name:
+          type: "string"
+          not: {pattern: '\u0000'}
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        password:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+          pattern: "\\S"
+          writeOnly: true
+
+    Account:
+      type: "object"
+      additionalProperties: false
+      required: ["id","email","display_name","role"]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        email:
+          type: "string"
+          format: "email"
+          maxLength: 254
+        display_name:
+          type: "string"
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        role:
+          type: "string"
+          enum: ["musician"]
+
+    Credentials:
+      type: "object"
+      additionalProperties: false
+      required: ["email","password"]
+      properties:
+        email:
+          type: "string"
+          format: "email"
+          maxLength: 254
+        password:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+          pattern: "\\S"
+          writeOnly: true
+
+    Refresh:
+      type: "object"
+      additionalProperties: false
+      required: ["refresh_token"]
+      properties:
+        refresh_token:
+          type: "string"
+          minLength: 1
+          maxLength: 512
+          pattern: "\\S"
+
+    Tokens:
+      type: "object"
+      additionalProperties: false
+      required: ["access_token","refresh_token","token_type","expires_in"]
+      properties:
+        access_token:
+          type: "string"
+          minLength: 1
+          maxLength: 4096
+          pattern: "\\S"
+        refresh_token:
+          type: "string"
+          minLength: 1
+          maxLength: 512
+          pattern: "\\S"
+        token_type:
+          type: "string"
+          enum: ["Bearer"]
+        expires_in:
+          type: "integer"
+          const: 900
+
+    VenueInput:
+      type: "object"
+      additionalProperties: false
+      required: ["name","address"]
+      properties:
+        name:
+          type: "string"
+          not: {pattern: '\u0000'}
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        address:
+          type: "string"
+          not: {pattern: '\u0000'}
+          minLength: 1
+          maxLength: 500
+          pattern: "\\S"
+
+    Venue:
+      type: "object"
+      additionalProperties: false
+      required: ["id","name","address","status"]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name:
+          type: "string"
+          not: {pattern: '\u0000'}
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        address:
+          type: "string"
+          minLength: 1
+          maxLength: 500
+          pattern: "\\S"
+        status:
+          type: "string"
+          enum: ["draft","pending","approved","rejected"]
+
+    VenuePage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","page","limit","has_more"]
+      properties:
+        items:
+          type: "array"
+          items: {$ref: '#/components/schemas/Venue'}
+        page:
+          type: "integer"
+          minimum: 1
+        limit:
+          type: "integer"
+          minimum: 1
+          maximum: 100
+          default: 20
+        has_more:
+          type: "boolean"
+
+    RoomInput:
+      type: "object"
+      additionalProperties: false
+      required: ["name"]
+      properties:
+        name:
+          type: "string"
+          not: {pattern: '\u0000'}
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        equipment:
+          type: "string"
+          not: {pattern: '\u0000'}
+          maxLength: 2000
+
+    Room:
+      type: "object"
+      additionalProperties: false
+      required: ["id","venue_id","name","equipment","is_active"]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        venue_id: {$ref: '#/components/schemas/Id'}
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        equipment:
+          type: "string"
+          maxLength: 2000
+        is_active:
+          type: "boolean"
+
+    Tariff:
+      type: "object"
+      additionalProperties: false
+      required: ["weekday","starts_at","ends_at","amount"]
+      properties:
+        weekday:
+          enum: [null,"mon","tue","wed","thu","fri","sat","sun"]
+          description: "null означает все дни недели."
+        starts_at:
+          type: "string"
+          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        ends_at:
+          type: "string"
+          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        amount: {$ref: '#/components/schemas/Money'}
+
+    Tariffs:
+      type: "array"
+      items: {$ref: '#/components/schemas/Tariff'}
+      minItems: 1
+
+    Slot:
+      type: "object"
+      additionalProperties: false
+      required: ["starts_at","ends_at","available"]
+      properties:
+        starts_at:
+          type: "string"
+          format: "date-time"
+        ends_at:
+          type: "string"
+          format: "date-time"
+        available:
+          type: "boolean"
+
+    BookingInput:
+      type: "object"
+      additionalProperties: false
+      required: ["room_id","starts_at","ends_at"]
+      properties:
+        room_id: {$ref: '#/components/schemas/Id'}
+        starts_at:
+          type: "string"
+          format: "date-time"
+        ends_at:
+          type: "string"
+          format: "date-time"
+
+    Booking:
+      type: "object"
+      additionalProperties: false
+      required: ["id","room_id","starts_at","ends_at","musician_id","status","amount","room_name","contact_info"]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        room_id: {$ref: '#/components/schemas/Id'}
+        starts_at:
+          type: "string"
+          format: "date-time"
+        ends_at:
+          type: "string"
+          format: "date-time"
+        musician_id: {$ref: '#/components/schemas/Id'}
+        status:
+          type: "string"
+          enum: ["created","paid","cancelled","withdrawn","completed"]
+        amount:
+          anyOf:
+            - {$ref: '#/components/schemas/Money'}
+            -
+              type: "null"
+          description: "Для новых броней цена фиксируется при создании. В записях до 4Б цена могла отсутствовать."
+        room_name:
+          type: "string"
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        contact_info:
+          type: ["string","null"]
+
+    BookingPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","next_cursor"]
+      properties:
+        items:
+          type: "array"
+          items: {$ref: '#/components/schemas/Booking'}
+        next_cursor:
+          type: ["string","null"]
+
+    Cancellation:
+      type: "object"
+      additionalProperties: false
+      properties:
+        reason:
+          type: "string"
+          not: {pattern: '\u0000'}
+          minLength: 1
+          maxLength: 500
+          pattern: "\\S"
+
+    Moderation:
+      type: "object"
+      additionalProperties: false
+      required: ["decision"]
+      properties:
+        decision:
+          type: "string"
+          enum: ["approved","rejected"]
+        reason:
+          type: "string"
+          not: {pattern: '\u0000'}
+          minLength: 1
+          maxLength: 500
+          pattern: "\\S"
+      if:
+        properties:
+          decision:
+            const: "rejected"
+      then:
+        additionalProperties: true
+        properties:
+          reason: {type: string}
+        required: ["reason"]
+
+    Payment:
+      type: "object"
+      additionalProperties: false
+      required: ["booking_id","transaction_id","amount"]
+      properties:
+        booking_id: {$ref: '#/components/schemas/Id'}
+        transaction_id:
+          type: "string"
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        amount: {$ref: '#/components/schemas/Money'}
+
+    FieldError:
+      type: "object"
+      additionalProperties: false
+      required: ["field","message"]
+      properties:
+        field:
+          type: "string"
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        message:
+          type: "string"
+          minLength: 1
+          maxLength: 500
+          pattern: "\\S"
+
+    Problem:
+      type: "object"
+      additionalProperties: false
+      required: ["type","title","status","request_id"]
+      properties:
+        type:
+          type: "string"
+          format: "uri"
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        status:
+          type: "integer"
+          minimum: 400
+          maximum: 599
+        detail:
+          type: "string"
+          minLength: 1
+          maxLength: 1000
+          pattern: "\\S"
+        request_id:
+          type: "string"
+          minLength: 1
+          maxLength: 255
+          pattern: "\\S"
+        errors:
+          type: "array"
+          items: {$ref: '#/components/schemas/FieldError'}
+          minItems: 1
+      if:
+        properties:
+          status:
+            const: 422
+      then:
+        additionalProperties: true
+        properties:
+          errors: {type: array, items: {$ref: '#/components/schemas/FieldError'}}
+        required: ["errors"]
+  responses:
+    bad-query:
+      description: "Некорректные параметры поиска или страницы"
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:bad-query"
+            title: "Некорректные параметры поиска или страницы"
+            status: 400
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    bad-webhook:
+      description: "Ошибка подписи, формата, идентификатора брони или суммы. Статус не меняется."
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:bad-webhook"
+            title: "Некорректное уведомление"
+            status: 400
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    unauthorized:
+      description: "Обновите JWT и повторите запрос. Если обновление отклонено, войдите заново."
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:unauthorized"
+            title: "Недействительный или отсутствующий маркер"
+            status: 401
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    credentials:
+      description: "Неверная почта или пароль"
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:credentials"
+            title: "Неверная почта или пароль"
+            status: 401
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    forbidden:
+      description: "Операция недоступна для этой роли"
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:forbidden"
+            title: "Операция недоступна для этой роли"
+            status: 403
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    missing:
+      description: "Ответ одинаков для отсутствующей и чужой брони."
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:missing"
+            title: "Ресурс не найден"
+            status: 404
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    room-already-booked:
+      description: "Зал занят в выбранное время"
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:room-already-booked"
+            title: "Зал занят в выбранное время"
+            status: 409
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    duplicate:
+      description: "Запись с такими данными уже существует"
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:duplicate"
+            title: "Запись с такими данными уже существует"
+            status: 409
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    state-conflict:
+      description: "Операция недоступна в текущем состоянии"
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:state-conflict"
+            title: "Операция недоступна в текущем состоянии"
+            status: 409
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    validation:
+      description: "Проверьте поля из errors. При повторном использовании ключа тело должно совпадать."
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:validation"
+            title: "Ошибка проверки данных"
+            status: 422
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+            errors:
+              -
+                field: "body"
+                message: "Проверьте обязательные поля и формат значений."
+    rate-limit:
+      description: "Слишком много попыток входа"
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:rate-limit"
+            title: "Слишком много попыток входа"
+            status: 429
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"
+    internal:
+      description: "Сообщите request_id службе поддержки."
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: "urn:trps:problem:internal"
+            title: "Внутренняя ошибка сервера"
+            status: 500
+            request_id: "49d1ad35-5495-47eb-bbad-f43d140c8e36"

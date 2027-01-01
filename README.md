@@ -26,27 +26,83 @@
 ### Локально
 
 ```bash
-uv sync                      # поставить зависимости по uv.lock
-cp .env.example .env         # создать локальную конфигурацию
-docker compose up -d db      # поднять только базу данных
-uv run python -m booking     # запустить сервис
+uv sync                                  # поставить зависимости по uv.lock
+cp -n .env.example .env                  # сохранить существующие настройки
+# При первой настройке заполните пустой JWT_SECRET в .env значением команды openssl rand -hex 32
+docker compose up -d db                  # поднять только базу данных
+# для подключения с машины раскомментируйте ports у db в compose.yaml
+uv run alembic upgrade head              # применить миграции
+for f in seeds/*.sql; do
+  docker compose exec -T db psql -U booking -d booking < "$f"
+done
+uv run python -m booking                 # запустить сервис
 ```
 
-Сервис доступен на `http://localhost:8080`, описание API — на `http://localhost:8080/docs`.
+Сервис доступен на `http://localhost:8080`. Только в режиме `ENVIRONMENT=development`
+доступны Swagger UI (`/docs`), ReDoc (`/redoc`) и схема FastAPI (`/openapi.json`).
+Контракт проекта хранится в [docs/api/openapi.yaml](docs/api/openapi.yaml).
+
+Для браузерного клиента задайте в `.env` список разрешённых источников,
+например `CORS_ALLOWED_ORIGINS=["https://studio.example"]`. Указывайте схему,
+домен и при необходимости порт без пути и подстановочных знаков.
+По умолчанию в разработке разрешён `http://localhost:5173`, в остальных
+средах список пуст. Для отключения межсайтового доступа задайте `[]`.
 
 ### Полностью в контейнерах
 
 ```bash
+# Перед запуском задайте JWT_SECRET в .env (openssl rand -hex 32).
 docker compose up -d --build
+docker compose run --rm --no-deps api alembic upgrade head
+for f in seeds/*.sql; do
+  docker compose exec -T db psql -U booking -d booking < "$f"
+done
 curl http://localhost:8080/health
+```
+
+Схема и данные для разработки загружаются повторяемо: Alembic не применяет
+уже применённые версии, а `seeds/*.sql` используют `ON CONFLICT (id) DO NOTHING`.
+
+### Проверка сохранности после перезапуска
+
+Требование `NFR-04`: подтверждённая бронь должна пережить перезапуск сервиса.
+Для конфигурации в контейнерах:
+
+```bash
+curl -s -X POST http://localhost:8080/bookings -H 'Content-Type: application/json' -d '{
+  "room_id": "11111111-1111-1111-1111-111111111111",
+  "musician_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+  "starts_at": "2030-10-14T09:00:00Z",
+  "ends_at": "2030-10-14T12:00:00Z"}'
+docker compose exec -T db psql -U booking -d booking \
+  -c "SELECT id, status FROM bookings ORDER BY created_at DESC LIMIT 1;"
+docker compose restart api
+# Повторная бронь того же интервала после перезапуска: 409 ожидаем.
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:8080/bookings \
+  -H 'Content-Type: application/json' -d '{
+  "room_id": "11111111-1111-1111-1111-111111111111",
+  "musician_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+  "starts_at": "2030-10-14T09:00:00Z",
+  "ends_at": "2030-10-14T12:00:00Z"}'
 ```
 
 ### Тесты
 
+Тесты разделены по уровням: `tests/unit/` — быстрый прогон без базы,
+`tests/integration/` — PostgreSQL в контейнере, `tests/contract/` — контракт
+OpenAPI, `tests/e2e/` — сквозные сценарии через API и базу.
+
 ```bash
-uv run pytest                                                                  # весь набор
-uv run pytest --cov=src/booking --cov-report=term-missing --cov-fail-under=81  # с покрытием
+uv run pytest tests/unit -q                    # быстрый прогон без базы
+uv run pytest tests/integration/test_postgres_booking_repository.py -q  # хранилище на PostgreSQL
+uv run pytest tests/integration/test_migrations.py -q       # миграции и откат
+uv run pytest tests/contract -q                # соответствие описанию API
+uv run pytest -q                               # весь набор (≤ 60 с, NFR-05)
+uv run pytest tests/unit --cov=src/booking --cov-branch --cov-fail-under=70
 ```
+
+Покрытие по ветвям замеряется на быстрых тестах. Стратегия, техники
+проектирования, метрики и журнал хрупких тестов — в [docs/testing/](docs/testing/).
 
 ### Проверки качества
 
@@ -56,7 +112,20 @@ uv run ruff check .
 uv run mypy src/ tests/
 ./scripts/check-boundaries.sh
 ./scripts/check-ubiquitous-language.sh
+uv export --frozen --no-hashes --no-emit-project --format requirements-txt -o requirements-audit.txt
+uv run pip-audit --strict -r requirements-audit.txt
 ```
+
+### Нагрузочная проверка NFR-01
+
+После запуска Compose и загрузки `seeds/*.sql`, затем `tests/load/seed.sql`:
+
+```bash
+docker run --rm -i --network host grafana/k6 run - < tests/load/smoke.js -e BASE_URL=http://localhost:8080
+docker run --rm -i --network host grafana/k6 run - < tests/load/saturation.js -e BASE_URL=http://localhost:8080
+```
+
+Условия и результаты замеров — в [docs/testing/metrics.md](docs/testing/metrics.md).
 
 ## Конфигурация
 
@@ -94,6 +163,7 @@ pre-commit install
 |---|---|
 | [docs/architecture/overview.md](docs/architecture/overview.md) | **Начните отсюда**: что за система, из чего, какие решения |
 | [docs/architecture/README.md](docs/architecture/README.md) | Диаграммы (C4, сценарий, модель данных): указатель и результат сверки |
+| [docs/architecture/data-notes.md](docs/architecture/data-notes.md) | Расхождения схемы с моделью ЛР 2Г, планы запросов, «расширяй-затем-сжимай» |
 | [docs/api/resources.md](docs/api/resources.md) | Перечень ресурсов и операций REST API |
 | [docs/requirements.md](docs/requirements.md) | Проблема, персоны, путь пользователя, MVP, границы |
 | [docs/traceability.md](docs/traceability.md) | Требование → решение → код → проверка |

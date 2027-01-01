@@ -1,11 +1,19 @@
 """Application factory."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 import structlog
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from booking.api import bookings, system
+from booking.adapters.db import create_pool
+from booking.api import bookings, catalog, payments, system
+from booking.api.dependencies import authenticate_request
+from booking.api.errors import install_error_handlers
+from booking.api.headers import BookingAPI
 from booking.api.middleware import request_context
+from booking.api.rate_limit import LoginLimiter
 from booking.config import Settings, get_settings
 from booking.logging import configure_logging
 
@@ -14,15 +22,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.environment)
 
-    app = FastAPI(
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.pool = await create_pool(settings)
+        structlog.get_logger().info("database_pool_created", max_size=10)
+        try:
+            yield
+        finally:
+            await app.state.pool.close()
+            structlog.get_logger().info("database_pool_closed")
+
+    development = settings.environment == "development"
+    app = BookingAPI(
+        dependencies=[Depends(authenticate_request)],
         title="Booking API",
         version=settings.app_version,
-        docs_url="/docs",
-        openapi_url="/openapi.json",
+        docs_url="/docs" if development else None,
+        redoc_url="/redoc" if development else None,
+        openapi_url="/openapi.json" if development else None,
+        lifespan=lifespan,
     )
+    app.cors_origins = tuple(settings.cors_allowed_origins)
+    app.state.login_limiter = LoginLimiter()
+    install_error_handlers(app)
     app.add_middleware(BaseHTTPMiddleware, dispatch=request_context)
     app.include_router(system.router)
+    from booking.api import auth
+
+    app.include_router(auth.router)
     app.include_router(bookings.router)
+    app.include_router(catalog.router)
+    app.include_router(payments.router)
 
     app.dependency_overrides.setdefault(get_settings, lambda: settings)
 

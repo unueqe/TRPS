@@ -8,7 +8,7 @@ import structlog
 
 from booking.domain import rules
 from booking.domain.errors import RoomAlreadyBooked
-from booking.domain.models import Booking, BookingRequest
+from booking.domain.models import Booking, BookingRequest, PaymentInfo
 from booking.domain.rules import WorkingHours
 from booking.ports.clock import Clock, IdGenerator
 from booking.ports.notifier import Notifier
@@ -43,7 +43,9 @@ class BookingService:
         self._notifier = notifier
         self._policy_for = policy_for
 
-    def create(self, request: BookingRequest) -> Booking:
+    async def create(
+        self, request: BookingRequest, *, payment: PaymentInfo | None = None
+    ) -> Booking:
         policy = self._policy_for(request.room_id)
         now = self._clock.now()
 
@@ -52,7 +54,7 @@ class BookingService:
         rules.require_duration_at_most(request, policy.max_duration)
         rules.require_not_in_past(request, now)
 
-        conflicts = self._repository.find_overlapping(request.room_id, request.period)
+        conflicts = await self._repository.find_overlapping(request.room_id, request.period)
         if conflicts:
             raise RoomAlreadyBooked(f"room {request.room_id} is taken")
 
@@ -61,8 +63,9 @@ class BookingService:
             room_id=request.room_id,
             musician_id=request.musician_id,
             period=request.period,
+            payment=payment,
         )
-        self._repository.add(booking)
+        await self._repository.add(booking)
         self._notifier.booking_created(booking.musician_id, booking.id)
 
         structlog.get_logger().info(
