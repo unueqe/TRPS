@@ -8,10 +8,11 @@ import structlog
 
 from booking.domain import rules
 from booking.domain.errors import RoomAlreadyBooked
+from booking.domain.events import BookingCreated, DomainEvent
 from booking.domain.models import Booking, BookingRequest, PaymentInfo
 from booking.domain.rules import WorkingHours
 from booking.ports.clock import Clock, IdGenerator
-from booking.ports.notifier import Notifier
+from booking.ports.event_bus import EventBus
 from booking.ports.repository import BookingRepository
 
 
@@ -34,13 +35,13 @@ class BookingService:
         repository: BookingRepository,
         clock: Clock,
         ids: IdGenerator,
-        notifier: Notifier,
+        events: EventBus,
         policy_for: PolicyFor,
     ) -> None:
         self._repository = repository
         self._clock = clock
         self._ids = ids
-        self._notifier = notifier
+        self._events = events
         self._policy_for = policy_for
 
     async def create(
@@ -66,7 +67,17 @@ class BookingService:
             payment=payment,
         )
         await self._repository.add(booking)
-        self._notifier.booking_created(booking.musician_id, booking.id)
+        await self._events.publish(
+            BookingCreated(
+                event_id=DomainEvent.new_id(),
+                occurred_at=self._clock.now(),
+                booking_id=booking.id,
+                room_id=booking.room_id,
+                musician_id=booking.musician_id,
+                starts_at=booking.period.starts_at,
+                ends_at=booking.period.ends_at,
+            )
+        )
 
         structlog.get_logger().info(
             "booking_created",

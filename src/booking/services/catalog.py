@@ -1,8 +1,8 @@
-from dataclasses import dataclass
 from datetime import date, datetime
 from uuid import UUID
 
 import structlog
+from pydantic import BaseModel
 
 from booking.domain.errors import AccessDenied, InvalidTariffs, RoomNotFound
 from booking.domain.models import Actor, TimeRange
@@ -11,8 +11,7 @@ from booking.ports.catalog import Catalog, Rate, Row
 from booking.services.reservations import VENUE_TIME
 
 
-@dataclass
-class Slot:
+class Slot(BaseModel):
     starts_at: datetime
     ends_at: datetime
     available: bool
@@ -39,7 +38,13 @@ async def slots(catalog: Catalog, room: UUID, day: date) -> list[Slot]:
     for a, b in pairwise(sorted(cuts)):
         segment = TimeRange(a, b)
         covered = sum(t.overlaps(segment) for t in priced) == 1
-        result.append(Slot(a, b, covered and not any(t.overlaps(segment) for t in busy)))
+        result.append(
+            Slot(
+                starts_at=a,
+                ends_at=b,
+                available=covered and not any(t.overlaps(segment) for t in busy),
+            )
+        )
     return result
 
 

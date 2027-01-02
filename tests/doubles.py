@@ -1,8 +1,10 @@
 """Hand-written test doubles. Conformance to the protocols is checked by mypy."""
 
 from datetime import datetime
+from typing import Any
 
-from booking.domain.models import BookingId, MusicianId
+from booking.domain.events import DomainEvent
+from booking.domain.models import BookingId
 
 
 class FixedClock:
@@ -26,18 +28,39 @@ class SequentialIds:
         return BookingId(f"b-{self._counter}")
 
 
-class SpyNotifier:
-    """Spy: records calls so that the test can assert on them."""
+class SpyEventBus:
+    """Spy: records published events so that the test can assert on them."""
 
     def __init__(self) -> None:
-        self.notified: list[tuple[MusicianId, BookingId]] = []
+        self.events: list[DomainEvent] = []
 
-    def booking_created(self, musician_id: MusicianId, booking_id: BookingId) -> None:
-        self.notified.append((musician_id, booking_id))
+    async def publish(self, event: DomainEvent) -> None:
+        self.events.append(event)
 
 
-class FailingNotifier:
-    """Stub for the failure path: the channel is unavailable."""
+class FailingEventBus:
+    """Stub for the failure path: publishing blows up."""
 
-    def booking_created(self, musician_id: MusicianId, booking_id: BookingId) -> None:
-        raise RuntimeError("notification channel is down")
+    async def publish(self, event: DomainEvent) -> None:
+        raise RuntimeError("event bus is down")
+
+
+class MemoryCache:
+    """In-memory cache with observable calls and TTLs."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, Any] = {}
+        self.ttls: dict[str, int] = {}
+        self.deleted: list[str] = []
+
+    async def get(self, key: str) -> Any | None:
+        return self.values.get(key)
+
+    async def set(self, key: str, value: Any, ttl: int) -> None:
+        self.values[key] = value
+        self.ttls[key] = ttl
+
+    async def delete(self, *keys: str) -> None:
+        self.deleted.extend(keys)
+        for key in keys:
+            self.values.pop(key, None)

@@ -23,7 +23,7 @@ from booking.ports.booking_details import RoomDetails
 from booking.services.booking_service import BookingService
 from booking.services.policies import policy_for
 from booking.services.reservations import Reservations
-from tests.doubles import FixedClock, SequentialIds, SpyNotifier
+from tests.doubles import FixedClock, SequentialIds, SpyEventBus
 
 NOW = datetime(2030, 10, 14, 8, 0, tzinfo=UTC)
 ALICE = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1")
@@ -57,14 +57,15 @@ class Details:
 def _service() -> tuple[Reservations, InMemoryBookingRepository, Details]:
     repo = InMemoryBookingRepository()
     details = Details()
+    events = SpyEventBus()
     creator = BookingService(
         repository=repo,
         clock=FixedClock(NOW),
         ids=SequentialIds(),
-        notifier=SpyNotifier(),
+        events=events,
         policy_for=policy_for,
     )
-    return Reservations(creator, repo, details), repo, details
+    return Reservations(creator, repo, details, events), repo, details
 
 
 def _request(start: datetime | None = None, end: datetime | None = None) -> BookingRequest:

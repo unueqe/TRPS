@@ -6,14 +6,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from booking.api.dependencies import get_catalog, require_roles
+from booking.api.dependencies import get_catalog, get_slot_query, require_roles
 from booking.domain.models import Actor
 from booking.domain.pricing import Tariff
 from booking.ports.catalog import Catalog, Rate
-from booking.services.catalog import Slot, moderate, require_owner, slots, validate_rates
+from booking.services.catalog import Slot, moderate, require_owner, validate_rates
+from booking.services.slot_query import SlotQuery
 
 router = APIRouter(prefix="/v1")
 Store = Annotated[Catalog, Depends(get_catalog, scope="function")]
+SlotList = Annotated[SlotQuery, Depends(get_slot_query, scope="function")]
 
 
 class Venue(BaseModel):
@@ -67,13 +69,13 @@ async def rooms(venue_id: UUID, store: Store) -> list[Room]:
 async def list_slots(
     id: UUID,
     day: Annotated[str, Query(alias="date", pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")],
-    store: Store,
+    query: SlotList,
 ) -> list[Slot]:
     try:
         parsed = date.fromisoformat(day)
     except ValueError as exc:
         raise HTTPException(422) from exc
-    return await slots(store, id, parsed)
+    return await query.on(id, parsed)
 
 
 Owner = Annotated[Actor, Depends(require_roles("owner"))]

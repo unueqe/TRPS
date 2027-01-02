@@ -18,7 +18,6 @@ from pydantic import SecretStr
 from testcontainers.community.postgres import PostgresContainer
 
 from booking.adapters.in_memory_repository import InMemoryBookingRepository
-from booking.adapters.logging_notifier import LoggingNotifier
 from booking.adapters.system_clock import SystemClock, UuidIdGenerator
 from booking.api.dependencies import authenticate_request, get_booking_service, get_unit_of_work
 from booking.app import create_app
@@ -29,6 +28,7 @@ from booking.ports.booking_details import RoomDetails
 from booking.services.booking_service import BookingService
 from booking.services.policies import policy_for
 from booking.services.reservations import Reservations
+from tests.doubles import SpyEventBus
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TEST_DATABASE_URL = "postgresql://test:test@localhost:5432/test"
@@ -74,6 +74,11 @@ def settings() -> Settings:
         log_level="warning",
         app_version="0.0.0-test",
         database_url=TEST_DATABASE_URL,  # type: ignore[arg-type]
+        broker_url="amqp://booking:booking@localhost:5672/",  # type: ignore[arg-type]
+        cache_url="redis://localhost:6379/0",  # type: ignore[arg-type]
+        # Old synchronous API scenarios exercise PostgreSQL directly; the
+        # cache is tested with a real Valkey in tests/integration/test_cache.py.
+        slots_cache_ttl_seconds=0,
     )
 
 
@@ -88,15 +93,17 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
     venue = UUID("dddddddd-dddd-dddd-dddd-ddddddddddd1")
     repository.owners[venue] = UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1")
     repository.venues[RoomId("11111111-1111-1111-1111-111111111111")] = venue
+    events = SpyEventBus()
     service = BookingService(
         repository=repository,
         clock=SystemClock(),
         ids=UuidIdGenerator(),
-        notifier=LoggingNotifier(),
+        events=events,
         policy_for=policy_for,
     )
-    reservations = Reservations(service, repository, _Details())
+    reservations = Reservations(service, repository, _Details(), events)
     app.state.repository = repository
+    app.state.events = events
     app.dependency_overrides[get_booking_service] = lambda: reservations
     app.dependency_overrides[authenticate_request] = lambda: Actor(
         UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"), "musician"
@@ -187,4 +194,9 @@ async def api(test_app: FastAPI) -> AsyncIterator[AsyncClient]:
     async with AsyncClient(
         transport=ASGITransport(app=test_app), base_url="http://test/v1/"
     ) as client:
-        yield client
+        try:
+            yield client
+        finally:
+            # ASGITransport does not run lifespan; release network clients here.
+            await test_app.state.event_bus.close()
+            await test_app.state.redis.aclose()

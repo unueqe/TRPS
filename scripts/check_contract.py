@@ -130,6 +130,8 @@ def main() -> int:
             no_proxy="localhost,127.0.0.1",
             NO_PROXY="localhost,127.0.0.1",
             DATABASE_URL=dsn,
+            BROKER_URL="amqp://booking:booking@127.0.0.1:1/",
+            CACHE_URL="redis://127.0.0.1:1/0",
             ENVIRONMENT="test",
             JWT_SECRET=secrets.token_hex(48),
             PAYMENT_WEBHOOK_SECRET=secrets.token_hex(32),

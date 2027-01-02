@@ -16,6 +16,7 @@ from booking.domain.errors import (
     InvalidPeriod,
     StateConflict,
 )
+from booking.domain.events import BookingCancelled, BookingWithdrawn, DomainEvent
 from booking.domain.models import (
     Actor,
     Booking,
@@ -28,6 +29,7 @@ from booking.domain.models import (
 )
 from booking.domain.pricing import price
 from booking.ports.booking_details import BookingDetails, RoomDetails
+from booking.ports.event_bus import EventBus
 from booking.ports.repository import BookingRepository
 from booking.services.booking_service import BookingService
 
@@ -46,6 +48,7 @@ class Reservations:
     creator: BookingService
     repository: BookingRepository
     details: BookingDetails
+    events: EventBus
 
     async def get(
         self, musician: MusicianId, booking_id: BookingId, *, repeated: bool = False
@@ -84,11 +87,37 @@ class Reservations:
         )
         await self.repository.save_cancellation(booking)
         if owner:
+            assert reason is not None
+            await self.events.publish(
+                BookingWithdrawn(
+                    event_id=DomainEvent.new_id(),
+                    occurred_at=now,
+                    booking_id=booking.id,
+                    room_id=booking.room_id,
+                    musician_id=booking.musician_id,
+                    starts_at=booking.period.starts_at,
+                    ends_at=booking.period.ends_at,
+                    reason=reason,
+                    withdrawn_by=str(actor.id),
+                )
+            )
             structlog.get_logger().info(
                 "booking_withdrawn_notification",
                 musician_id=booking.musician_id,
                 booking_id=booking.id,
                 reason=reason,
+            )
+        else:
+            await self.events.publish(
+                BookingCancelled(
+                    event_id=DomainEvent.new_id(),
+                    occurred_at=now,
+                    booking_id=booking.id,
+                    room_id=booking.room_id,
+                    musician_id=booking.musician_id,
+                    starts_at=booking.period.starts_at,
+                    ends_at=booking.period.ends_at,
+                )
             )
         return Reservation(booking, await self.details.room(booking.room_id, active=False))
 

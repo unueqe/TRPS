@@ -34,6 +34,7 @@ from booking.domain.models import (
     TimeRange,
 )
 from booking.services.reservations import Reservation, Reservations
+from tests.doubles import SpyEventBus
 
 pytestmark = pytest.mark.integration
 
@@ -78,7 +79,8 @@ async def test_concurrent_retry_and_expiration(pool: asyncpg.Pool) -> None:
 
     async def create(at: datetime) -> Reservation:
         request = BookingRequest(ROOM_1, MUSICIAN, TimeRange(at, at + timedelta(hours=1)))
-        async with asynccontextmanager(get_booking_service)(UnitOfWork(pool)) as service:
+        events = SpyEventBus()
+        async with asynccontextmanager(get_booking_service)(UnitOfWork(pool), events) as service:
             return await service.create(request, key)
 
     try:
@@ -141,17 +143,18 @@ def _booking(
 
 
 async def test_cancellation_boundary(seeded: asyncpg.Connection) -> None:
-    from booking.adapters.logging_notifier import LoggingNotifier
     from booking.adapters.postgres_booking_details import PostgresBookingDetails
     from booking.adapters.system_clock import SystemClock, UuidIdGenerator
     from booking.services.booking_service import BookingService
     from booking.services.policies import policy_for
 
     repo = PostgresBookingRepository(seeded)
+    events = SpyEventBus()
     service = Reservations(
-        BookingService(repo, SystemClock(), UuidIdGenerator(), LoggingNotifier(), policy_for),
+        BookingService(repo, SystemClock(), UuidIdGenerator(), events, policy_for),
         repo,
         PostgresBookingDetails(seeded),
+        events,
     )
     booking = _booking(1)
     await repo.add(booking)

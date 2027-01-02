@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, PostgresDsn, SecretStr, field_validator
+from pydantic import AmqpDsn, AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogLevel = Literal["debug", "info", "warning", "error"]
@@ -48,6 +48,21 @@ class Settings(BaseSettings):
     database_url: PostgresDsn
     jwt_secret: SecretStr = Field(min_length=32)
     payment_webhook_secret: SecretStr | None = None
+
+    # Essential infrastructure: no defaults, like DATABASE_URL.
+    broker_url: AmqpDsn
+    cache_url: RedisDsn
+
+    # Mail is a non-essential dependency used by the worker only. Defaults
+    # point at the development stub; an unreachable mail server becomes a
+    # retry and a dead letter, never a startup failure of the API.
+    smtp_host: str = "mailpit"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+
+    notification_max_attempts: int = Field(default=3, ge=1, le=10)
+    slots_cache_ttl_seconds: int = Field(default=5, ge=0, le=300)
+    processed_events_ttl_hours: int = Field(default=24, ge=1, le=168)
+    processing_lease_seconds: int = Field(default=60, ge=10, le=600)
 
 
 @lru_cache
