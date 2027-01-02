@@ -8,12 +8,14 @@ flowchart TB
     subgraph boundary["Сервис бронирования репетиционных точек — модульный монолит (ADR-0003)"]
         web["Браузерное приложение<br/><i>контейнер: HTML/CSS/JS, браузер; фреймворк выбирается в ЛР 8</i><br/>Каталог, выбор слота, «Мои брони», доска загрузки<br/><b>ЛР 8</b>"]
         api["Сервис API<br/><i>контейнер: Python 3.13, FastAPI (ADR-0002)</i><br/>Правила бронирования, контракт API, проверка прав (ADR-0004)"]
-        worker["Обработчик событий<br/><i>контейнер: Python 3.13</i><br/>Подтверждения и напоминания, чтение журнала событий<br/><b>ЛР 6А</b>"]
+        worker["Обработчик событий<br/><i>контейнер: Python 3.13, отдельный процесс</i><br/>Письма BookingCreated и BookingWithdrawn, сброс кеша"]
         db[("База данных<br/><i>контейнер: PostgreSQL 17 (C-02)</i><br/>Пользователи, точки, залы, тарифы, брони, журнал событий<br/><b>ЛР 4А</b>")]
+        broker["Брокер сообщений<br/><i>контейнер: RabbitMQ 4</i><br/>Обмен booking.events (topic), очереди уведомлений и сброса кеша"]
+        cache[("Кеш<br/><i>контейнер: Valkey 8</i><br/>Слоты залов на 5 с, отметки processed:*")]
     end
 
     payment["Платёжный шлюз, тестовый режим<br/><i>внешняя система</i>"]
-    channel["Канал доставки уведомлений<br/><i>внешняя система</i><br/><b>ЛР 6А</b>"]
+    channel["Почтовый сервер, тестовый режим<br/><i>внешняя система</i><br/>SMTP, в разработке Mailpit"]
     ci["Конвейер GitHub Actions<br/><i>внешняя система</i>"]
     probe["Внешняя проверка<br/><i>внешняя система</i>"]
 
@@ -22,10 +24,14 @@ flowchart TB
     moderator -->|"HTTPS"| web
     web -->|"вызывает контракт API<br/>JSON поверх HTTPS"| api
     api -->|"читает и пишет брони, точки и события журнала<br/>SQL поверх TCP, одна транзакция на бронь (ADR-0003)"| db
+    api -->|"публикует BookingCreated, BookingCancelled,<br/>BookingWithdrawn после фиксации транзакции<br/>JSON поверх AMQP"| broker
+    api -->|"читает и записывает слоты<br/>протокол Redis"| cache
     api -->|"инициирует предоплату<br/>JSON поверх HTTPS"| payment
     payment -->|"вебхук о статусе оплаты<br/>JSON поверх HTTPS, подпись запроса"| api
-    worker -->|"читает события BookingCreated, BookingPaid,<br/>BookingCancelled, BookingWithdrawn, PaymentExpired<br/>SQL поверх TCP"| db
-    worker -->|"подтверждения и напоминания<br/>e-mail или мессенджер, тестовый режим"| channel
+    worker -->|"читает очереди booking.notifications,<br/>booking.cache-invalidation<br/>AMQP"| broker
+    worker -->|"читает почту музыканта<br/>SQL поверх TCP"| db
+    worker -->|"сбрасывает слоты, хранит processed:*<br/>протокол Redis"| cache
+    worker -->|"подтверждения и сообщение о снятии<br/>SMTP (тестовый режим)"| channel
     ci -->|"сборка, проверки, развёртывание<br/>образ контейнера"| api
     probe -->|"проверка готовности<br/>HTTP GET /health"| api
 
@@ -35,6 +41,6 @@ flowchart TB
     classDef ext fill:#F1F3F6,stroke:#5B6472,color:#16202E
 
     class musician,owner,moderator actor
-    class web,api,worker sys
-    class db store
+    class web,api,worker,broker sys
+    class db,cache store
     class payment,channel,ci,probe ext

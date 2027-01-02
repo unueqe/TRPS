@@ -21,7 +21,7 @@
 
 - Python 3.13 — ставится командой `uv python install` по файлу `.python-version`
 - [uv](https://docs.astral.sh/uv/) — менеджер зависимостей
-- Docker с Compose — для базы данных
+- Docker с Compose — для базы данных, брокера, кеша и почты
 
 ### Локально
 
@@ -29,13 +29,14 @@
 uv sync                                  # поставить зависимости по uv.lock
 cp -n .env.example .env                  # сохранить существующие настройки
 # При первой настройке заполните пустой JWT_SECRET в .env значением команды openssl rand -hex 32
-docker compose up -d db                  # поднять только базу данных
+docker compose up -d db broker cache mailpit  # инфраструктура; api и worker — ниже
 # для подключения с машины раскомментируйте ports у db в compose.yaml
 uv run alembic upgrade head              # применить миграции
 for f in seeds/*.sql; do
   docker compose exec -T db psql -U booking -d booking < "$f"
 done
-uv run python -m booking                 # запустить сервис
+uv run python -m booking                 # запустить API
+uv run python -m booking.workers.notifier  # обработчик событий (отдельный процесс)
 ```
 
 Сервис доступен на `http://localhost:8080`. Только в режиме `ENVIRONMENT=development`
@@ -94,12 +95,15 @@ OpenAPI, `tests/e2e/` — сквозные сценарии через API и б
 
 ```bash
 uv run pytest tests/unit -q                    # быстрый прогон без базы
-uv run pytest tests/integration/test_postgres_booking_repository.py -q  # хранилище на PostgreSQL
-uv run pytest tests/integration/test_migrations.py -q       # миграции и откат
+docker compose up -d --wait broker cache db    # для интеграционных тестов
+uv run pytest tests/integration -q             # PostgreSQL, RabbitMQ и Valkey
 uv run pytest tests/contract -q                # соответствие описанию API
 uv run pytest -q                               # весь набор (≤ 60 с, NFR-05)
 uv run pytest tests/unit --cov=src/booking --cov-branch --cov-fail-under=70
 ```
+
+Интеграционные тесты с брокером и кешем запускают потребителей внутри теста:
+служба `worker` для этого не нужна.
 
 Покрытие по ветвям замеряется на быстрых тестах. Стратегия, техники
 проектирования, метрики и журнал хрупких тестов — в [docs/testing/](docs/testing/).
@@ -110,8 +114,8 @@ uv run pytest tests/unit --cov=src/booking --cov-branch --cov-fail-under=70
 uv run ruff format --check .
 uv run ruff check .
 uv run mypy src/ tests/
-./scripts/check-boundaries.sh
-./scripts/check-ubiquitous-language.sh
+bash ./scripts/check-boundaries.sh
+bash ./scripts/check-ubiquitous-language.sh
 uv export --frozen --no-hashes --no-emit-project --format requirements-txt -o requirements-audit.txt
 uv run pip-audit --strict -r requirements-audit.txt
 ```
@@ -132,12 +136,21 @@ docker run --rm -i --network host grafana/k6 run - < tests/load/saturation.js -e
 | Переменная | Обязательна | По умолчанию | Назначение |
 |---|---|---|---|
 | `DATABASE_URL` | да | — | Адрес PostgreSQL |
+| `BROKER_URL` | да | — | Адрес RabbitMQ (AMQP) |
+| `CACHE_URL` | да | — | Адрес Valkey (Redis-совместимый) |
+| `JWT_SECRET` | да | — | Секрет подписи маркеров, не короче 32 символов |
+| `SMTP_HOST` | нет | `mailpit` | Почтовый сервер обработчика |
+| `SMTP_PORT` | нет | `1025` | Порт почтового сервера |
+| `NOTIFICATION_MAX_ATTEMPTS` | нет | `3` | Число попыток доставки (1–10) |
+| `SLOTS_CACHE_TTL_SECONDS` | нет | `5` | Срок жизни кеша слотов (0–300) |
+| `PROCESSED_EVENTS_TTL_HOURS` | нет | `24` | Срок хранения отметок событий (1–168) |
+| `PROCESSING_LEASE_SECONDS` | нет | `60` | Аренда обработки события (10–600) |
 | `PORT` | нет | `8080` | Порт сервиса |
 | `LOG_LEVEL` | нет | `info` | `debug` / `info` / `warning` / `error` |
 | `ENVIRONMENT` | нет | `development` | `development` / `test` / `production` |
 | `APP_VERSION` | нет | `0.0.0-dev` | Подставляется при сборке образа |
 
-Сервис **не стартует**, если `DATABASE_URL` не задана или в `.env` встретилось неизвестное имя переменной. Опечатка в имени переменной окружения (`compose.yaml`, оболочка) **не** обнаруживается — сверяйте имена с этой таблицей.
+Сервис **не стартует**, если `DATABASE_URL`, `BROKER_URL`, `CACHE_URL` или `JWT_SECRET` не заданы, или в `.env` встретилось неизвестное имя переменной. Опечатка в имени переменной окружения (`compose.yaml`, оболочка) **не** обнаруживается — сверяйте имена с этой таблицей.
 
 ## Как внести изменение
 
@@ -163,6 +176,8 @@ pre-commit install
 |---|---|
 | [docs/architecture/overview.md](docs/architecture/overview.md) | **Начните отсюда**: что за система, из чего, какие решения |
 | [docs/architecture/README.md](docs/architecture/README.md) | Диаграммы (C4, сценарий, модель данных): указатель и результат сверки |
+| [docs/architecture/async-decisions.md](docs/architecture/async-decisions.md) | Решения по брокеру, кешу, повторам и очереди отказов |
+| [docs/runbooks/async.md](docs/runbooks/async.md) | Очереди, очередь отказов, кеш и признаки неполадок |
 | [docs/architecture/data-notes.md](docs/architecture/data-notes.md) | Расхождения схемы с моделью ЛР 2Г, планы запросов, «расширяй-затем-сжимай» |
 | [docs/api/resources.md](docs/api/resources.md) | Перечень ресурсов и операций REST API |
 | [docs/requirements.md](docs/requirements.md) | Проблема, персоны, путь пользователя, MVP, границы |
