@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import asyncpg
 
 from booking.config import Settings
+from booking.domain.errors import StorageUnavailable
 
 
 async def create_pool(settings: Settings) -> asyncpg.Pool:
@@ -31,5 +32,15 @@ class UnitOfWork:
 
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[asyncpg.Connection]:
-        async with self._pool.acquire() as connection, connection.transaction():
-            yield connection
+        try:
+            async with self._pool.acquire() as connection, connection.transaction():
+                yield connection
+        except (
+            asyncpg.exceptions.PostgresConnectionError,
+            asyncpg.exceptions.OperatorInterventionError,
+            asyncpg.exceptions.InterfaceError,
+            asyncpg.exceptions.TooManyConnectionsError,
+            OSError,
+            TimeoutError,
+        ) as error:
+            raise StorageUnavailable from error

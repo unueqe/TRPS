@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from booking.domain.errors import MusicianNotFound, RoomNotFound
+from booking.domain.errors import MusicianNotFound, RoomNotFound, StorageUnavailable
 from tests.support import future_slot
 
 PAYLOAD = {
@@ -49,8 +49,16 @@ def test_router_errors(client: TestClient) -> None:
     assert "GET" in response.headers["allow"]
 
 
-@pytest.mark.parametrize("error", [RoomNotFound, MusicianNotFound, RuntimeError])
-def test_safe_failure(client: TestClient, error: type[Exception]) -> None:
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (RoomNotFound, 404, "missing"),
+        (MusicianNotFound, 404, "missing"),
+        (StorageUnavailable, 503, "unavailable"),
+        (RuntimeError, 500, "internal"),
+    ],
+)
+def test_safe_failure(client: TestClient, error: type[Exception], status: int, code: str) -> None:
     app = client.app
     assert isinstance(app, FastAPI)
 
@@ -65,11 +73,9 @@ def test_safe_failure(client: TestClient, error: type[Exception]) -> None:
     assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert_problem(response, status, code)
     if error is RuntimeError:
-        assert_problem(response, 500, "internal")
         assert response.headers["Cache-Control"] == "no-store"
         assert response.headers["X-Frame-Options"] == "DENY"
-    else:
-        assert_problem(response, 404, "missing")
     assert response.json()["request_id"] == "demo-2"
     assert "private-database-detail" not in response.text

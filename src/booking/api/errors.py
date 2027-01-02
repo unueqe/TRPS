@@ -23,6 +23,7 @@ class Problem(NamedTuple):
 _MISSING = Problem(404, "missing", "Ресурс не найден")  # noqa: RUF001
 _VALIDATION = Problem(422, "validation", "Ошибка проверки данных")
 _INTERNAL = Problem(500, "internal", "Внутренняя ошибка сервера")
+_UNAVAILABLE = Problem(503, "unavailable", "Сервис временно недоступен")
 
 _FORBIDDEN = Problem(403, "forbidden", "Операция недоступна для этой роли")
 
@@ -83,6 +84,7 @@ _DOMAIN: dict[type[errors.DomainError], tuple[Problem, tuple[str, ...], str]] = 
     ),
     errors.RoomNotFound: (_MISSING, (), ""),
     errors.MusicianNotFound: (_MISSING, (), ""),
+    errors.StorageUnavailable: (_UNAVAILABLE, (), ""),
 }
 _HTTP = {
     400: Problem(400, "bad-query", "Некорректные параметры запроса"),
@@ -93,6 +95,7 @@ _HTTP = {
     422: _VALIDATION,
     429: Problem(429, "rate-limit", "Слишком много попыток входа"),
     500: _INTERNAL,
+    503: _UNAVAILABLE,
 }
 
 

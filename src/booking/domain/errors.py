@@ -83,3 +83,7 @@ class InvalidAmount(DomainError):
 
 class CancellationReasonRequired(DomainError):
     """A booking withdrawn by the owner must have a reason (invariant И-4)."""
+
+
+class StorageUnavailable(DomainError):
+    """The essential storage is unavailable: fail with a clear service error."""
