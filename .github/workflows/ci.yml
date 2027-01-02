@@ -165,12 +165,13 @@ jobs:
       - name: Migrations apply, roll back and apply again
         run: uv run pytest tests/integration/test_migrations.py --cov=src/booking --cov-append -q
 
-      - name: Integration tests against a real PostgreSQL
-        run: >-
-          uv run pytest
-          tests/integration/test_postgres_booking_repository.py
-          tests/integration/test_postgres_api.py
-          --cov=src/booking --cov-append --cov-report=term-missing --cov-fail-under=81 -q
+      - name: Integration tests against PostgreSQL, broker and cache
+        run: |
+          # --wait returns when the health checks pass, and fails if they do not
+          docker compose up -d --wait broker cache db
+          # The worker is not started: tests run consumers in-process.
+          uv run pytest tests/integration --cov=src/booking --cov-append \
+            --cov-report=term-missing --cov-fail-under=81 -q
 
       - name: No string concatenation in SQL
         run: |
@@ -183,6 +184,13 @@ jobs:
         run: |
           if grep -rn "asyncpg" src/booking/domain src/booking/services; then
             echo "The database driver must not reach the domain logic"
+            exit 1
+          fi
+
+      - name: Domain does not know about the broker or the cache
+        run: |
+          if grep -rn "aio_pika\|redis\." src/booking/domain src/booking/services; then
+            echo "Клиенты брокера и кеша не должны проникать в предметную логику"
             exit 1
           fi
 
@@ -261,6 +269,9 @@ jobs:
       # Avoid counting an image download in the NFR-05 test-run timer.
       - name: Pre-pull PostgreSQL image
         run: docker pull postgres:17-alpine
+
+      - name: Start broker, cache and database for integration tests
+        run: docker compose up -d --wait broker cache db
 
       # Thresholds 2 and 4: all tests green, run time within NFR-05.
       - name: Run time within NFR-05
@@ -351,6 +362,8 @@ jobs:
           done
           docker run -d --name probe --network booking-ci \
             -e DATABASE_URL=postgresql://b:b@db:5432/b \
+            -e BROKER_URL=amqp://booking:booking@broker:5672/ \
+            -e CACHE_URL=redis://cache:6379/0 \
             -e JWT_SECRET="$(openssl rand -hex 32)" \
             -p 8080:8080 booking:ci
           for i in $(seq 1 20); do

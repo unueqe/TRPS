@@ -4,7 +4,7 @@
 
 set -euo pipefail
 
-FORBIDDEN_PATTERN="fastapi|starlette|asyncpg|psycopg|sqlalchemy|httpx|requests"
+FORBIDDEN_PATTERN="fastapi|starlette|asyncpg|psycopg|sqlalchemy|httpx|requests|aio_pika|redis\."
 
 if grep -rEn "$FORBIDDEN_PATTERN" src/booking/domain src/booking/services --include="*.py" 2>/dev/null; then
     echo "::error::Forbidden framework/driver import found in domain or services layer"
